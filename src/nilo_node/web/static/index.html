@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
   <div id="api-loading-bar" class="api-loading-bar" aria-hidden="true"></div>
@@ -57,10 +57,12 @@
       <nav>
         <button data-tab="dashboard" class="nav-item active"><span class="ico">◉</span> Panel</button>
         <button data-tab="wifi" class="nav-item"><span class="ico">⌂</span> WiFi</button>
+        <button data-tab="cardmed" class="nav-item"><span class="ico">📱</span> CardMed</button>
         <button data-tab="camera" class="nav-item"><span class="ico">▣</span> Cámara</button>
         <button data-tab="bluetooth" class="nav-item"><span class="ico">♫</span> Audio BT</button>
         <button data-tab="monitoring" class="nav-item"><span class="ico">◷</span> Monitorización</button>
         <button data-tab="mqtt" class="nav-item"><span class="ico">⇄</span> MQTT</button>
+        <button data-tab="test" class="nav-item"><span class="ico">⏱</span> Test</button>
       </nav>
       <div class="sidebar-foot">
         <small id="node-id"></small>
@@ -126,6 +128,31 @@
               <button type="submit" class="btn primary">Guardar y aplicar</button>
             </form>
           </div>
+        </div>
+      </section>
+
+      <section id="tab-cardmed" class="page hidden">
+        <div class="grid two">
+          <div class="card">
+            <div class="card-head-row">
+              <h3>CardMed</h3>
+              <button type="button" id="cardmed-refresh" class="btn secondary sm">Actualizar</button>
+            </div>
+            <p class="hint">Dispositivos conectados al WiFi del nodo cuyo nombre contiene «cardmed».</p>
+            <ul id="cardmed-list" class="device-list"></ul>
+            <p id="cardmed-empty" class="hint hidden">Ningún dispositivo CardMed en la red AP.</p>
+          </div>
+          <div class="card">
+            <h3>Otros dispositivos</h3>
+            <p class="hint">Resto de clientes DHCP / vecinos en la red <code>nilo-node-*</code>.</p>
+            <ul id="cardmed-other-list" class="device-list"></ul>
+            <p id="cardmed-other-empty" class="hint hidden">No hay otros dispositivos detectados.</p>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Registrados en NILO-Node</h3>
+          <p class="hint">Dispositivos CardMed que han hecho registro vía API (independiente del nombre WiFi).</p>
+          <div id="cardmed-registered" class="kv"></div>
         </div>
       </section>
 
@@ -606,9 +633,44 @@
           <pre id="mqtt-example" class="code"></pre>
         </div>
       </section>
+
+      <section id="tab-test" class="page hidden">
+        <div class="card test-capture-hero">
+          <div class="test-capture-controls">
+            <div class="test-capture-fields">
+              <label>
+                <span>ID de sesión</span>
+                <input id="test-session-id" type="text" placeholder="test-manual-001" />
+              </label>
+              <label>
+                <span>Duración (segundos)</span>
+                <input id="test-duration-sec" type="number" min="5" max="3600" value="60" />
+              </label>
+            </div>
+            <div class="test-capture-actions">
+              <button type="button" id="test-toggle" class="btn primary">Iniciar</button>
+              <button type="button" id="test-backend-check" class="btn secondary">Comprobar conexión</button>
+            </div>
+          </div>
+          <div id="test-countdown" class="test-countdown hidden">
+            <span class="test-countdown-label">Tiempo restante</span>
+            <span id="test-countdown-value" class="test-countdown-value">60</span>
+            <span class="test-countdown-unit">s</span>
+          </div>
+          <div id="test-backend-result" class="health-result hidden"></div>
+          <p id="test-phase-hint" class="hint">Simula una recogida temporal para validar fuentes antes del volcado al backend NILO.</p>
+        </div>
+
+        <div class="card">
+          <h3>Fuentes incluidas en la prueba</h3>
+          <ul id="test-device-list" class="test-device-list"></ul>
+        </div>
+
+        <div id="test-feed-grid" class="test-feed-grid"></div>
+      </section>
     </div>
   </div>
 
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

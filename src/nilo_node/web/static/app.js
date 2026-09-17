@@ -7,6 +7,8 @@ const PAGE_META = {
   bluetooth: { title: "Audio BT", subtitle: "Micrófonos inalámbricos", icon: "♫" },
   monitoring: { title: "Monitorización", subtitle: "Registro, pose y servidor", icon: "◷" },
   mqtt: { title: "MQTT", subtitle: "Broker y canales del nodo", icon: "⇄" },
+  cardmed: { title: "CardMed", subtitle: "Dispositivos en la red del nodo", icon: "📱" },
+  test: { title: "Test", subtitle: "Prueba de recogida temporal", icon: "⏱" },
 };
 const TITLES = Object.fromEntries(Object.entries(PAGE_META).map(([k, v]) => [k, v.title]));
 
@@ -67,6 +69,8 @@ let requiredLandmarksSelection = new Set();
 let monitoringCameraModelLoaded = false;
 let btWaveformAnim = null;
 let exportEthernetDevices = [];
+let testPollTimer = null;
+let testRunning = false;
 
 const MEDIAPIPE_POSE = {
   points: [
@@ -264,6 +268,12 @@ function showTab(name) {
   }
   if (name === "bluetooth") {
     loadBluetoothTab({ silent: true }).catch(() => {});
+  }
+  if (name === "cardmed") {
+    loadCardmedTab({ silent: true }).catch(() => {});
+  }
+  if (name === "test") {
+    loadTestTab({ silent: true }).catch(() => {});
   }
 }
 
@@ -1851,6 +1861,208 @@ $("bt-test-record").addEventListener("click", async () => {
   } finally {
     btn.disabled = false;
     btn.textContent = "Probar grabación (10 s)";
+  }
+});
+
+function renderWifiClientList(listEl, emptyEl, clients) {
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  if (!clients?.length) {
+    emptyEl?.classList.remove("hidden");
+    return;
+  }
+  emptyEl?.classList.add("hidden");
+  for (const client of clients) {
+    const li = document.createElement("li");
+    const name = client.hostname || client.ip_address || client.mac_address || "—";
+    li.innerHTML = `
+      <div>
+        <div class="name">${name}</div>
+        <div class="mac">${client.mac_address || ""}${client.ip_address ? ` · ${client.ip_address}` : ""}</div>
+      </div>
+      <span class="device-badge">${client.source || "ap"}</span>
+    `;
+    listEl.appendChild(li);
+  }
+}
+
+async function loadCardmedTab(options = {}) {
+  const [wifiClients, registered] = await Promise.all([
+    api("/api/v1/wifi/ap-clients", options),
+    api("/api/v1/cardmed/status", options),
+  ]);
+  renderWifiClientList($("cardmed-list"), $("cardmed-empty"), wifiClients.cardmed || []);
+  renderWifiClientList($("cardmed-other-list"), $("cardmed-other-empty"), wifiClients.other || []);
+  const regEl = $("cardmed-registered");
+  if (regEl) {
+    const devices = registered.devices || [];
+    if (!devices.length) {
+      regEl.innerHTML = "<div><span>Estado</span><span>Sin registros</span></div>";
+    } else {
+      regEl.innerHTML = devices
+        .map(
+          (d) =>
+            `<div><span>${d.device_name || d.device_id}</span><span>${d.online ? "En línea" : "Inactivo"} · ${d.mac_address || "—"}</span></div>`,
+        )
+        .join("");
+    }
+  }
+}
+
+const TEST_KIND_ICON = {
+  camera: "▣",
+  audio: "♫",
+  cardmed: "📱",
+  mqtt: "⇄",
+  session: "⏱",
+};
+
+function renderTestDeviceList(devices) {
+  const list = $("test-device-list");
+  if (!list) return;
+  list.innerHTML = "";
+  for (const dev of devices || []) {
+    const li = document.createElement("li");
+    if (!dev.connected) li.classList.add("offline");
+    li.innerHTML = `
+      <span class="test-dev-icon">${TEST_KIND_ICON[dev.kind] || "•"}</span>
+      <div class="test-dev-copy">
+        <strong>${dev.label}</strong>
+        <span>${dev.detail || "—"}</span>
+      </div>
+    `;
+    list.appendChild(li);
+  }
+}
+
+function renderTestFeeds(status) {
+  const grid = $("test-feed-grid");
+  if (!grid) return;
+  const devices = status.devices || [];
+  const feeds = status.feeds || {};
+  const ids = ["session", ...devices.map((d) => d.id)];
+  grid.innerHTML = "";
+  for (const id of ids) {
+    const dev = devices.find((d) => d.id === id);
+    const title = id === "session" ? "Sesión" : dev?.label || id;
+    const card = document.createElement("article");
+    card.className = "test-feed-card";
+    const lines = (feeds[id] || [])
+      .slice(-12)
+      .map((entry) => {
+        const metrics =
+          entry.metrics && Object.keys(entry.metrics).length
+            ? ` · ${JSON.stringify(entry.metrics)}`
+            : "";
+        return `<div class="test-feed-line"><time>${entry.at}</time><span>${entry.message}${metrics}</span></div>`;
+      })
+      .join("");
+    card.innerHTML = `
+      <div class="test-feed-card-head"><h4>${title}</h4><span class="hint">${dev?.kind || "log"}</span></div>
+      <div class="test-feed-card-body">${lines || '<span class="hint">Esperando eventos…</span>'}</div>
+    `;
+    grid.appendChild(card);
+  }
+}
+
+function updateTestUi(status) {
+  const phase = status.phase || "idle";
+  testRunning = phase === "running";
+  const toggle = $("test-toggle");
+  const countdown = $("test-countdown");
+  const countdownVal = $("test-countdown-value");
+  const hint = $("test-phase-hint");
+  if (toggle) {
+    toggle.textContent = testRunning ? "Parar" : "Iniciar";
+    toggle.classList.toggle("primary", !testRunning);
+    toggle.classList.toggle("secondary", testRunning);
+  }
+  if (countdown) countdown.classList.toggle("hidden", !testRunning && phase !== "finished");
+  if (countdownVal) countdownVal.textContent = String(status.remaining_sec ?? 0);
+  if (hint) {
+    hint.textContent =
+      phase === "running"
+        ? `Recogida en curso — sesión ${status.session_id || ""}`
+        : phase === "finished"
+          ? "Prueba completada. Revisa los registros por dispositivo."
+          : phase === "stopped"
+            ? "Prueba detenida."
+            : "Simula una recogida temporal para validar fuentes antes del volcado al backend NILO.";
+  }
+  renderTestDeviceList(status.devices);
+  renderTestFeeds(status);
+}
+
+function stopTestPolling() {
+  if (testPollTimer) {
+    clearInterval(testPollTimer);
+    testPollTimer = null;
+  }
+}
+
+function startTestPolling() {
+  stopTestPolling();
+  testPollTimer = setInterval(async () => {
+    try {
+      const status = await api("/api/v1/test/status", { silent: true });
+      updateTestUi(status);
+      if (status.phase !== "running") stopTestPolling();
+    } catch {
+      stopTestPolling();
+    }
+  }, 1000);
+}
+
+async function loadTestTab(options = {}) {
+  const status = await api("/api/v1/test/status", options);
+  updateTestUi(status);
+  if (status.phase === "running") startTestPolling();
+  else stopTestPolling();
+}
+
+$("cardmed-refresh")?.addEventListener("click", () => {
+  loadCardmedTab().catch((err) => showToast(err.message, "error"));
+});
+
+$("test-toggle")?.addEventListener("click", async () => {
+  try {
+    if (testRunning) {
+      const status = await api("/api/v1/test/stop", { method: "POST", body: "{}" });
+      updateTestUi(status);
+      stopTestPolling();
+      showToast("Prueba detenida", "ok");
+      return;
+    }
+    const sessionId = $("test-session-id")?.value?.trim() || "";
+    const durationSec = Number($("test-duration-sec")?.value || 60);
+    const status = await api("/api/v1/test/start", {
+      method: "POST",
+      body: JSON.stringify({ session_id: sessionId, duration_sec: durationSec }),
+      successMessage: "Prueba iniciada",
+    });
+    updateTestUi(status);
+    startTestPolling();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("test-backend-check")?.addEventListener("click", async () => {
+  const resultEl = $("test-backend-result");
+  resultEl?.classList.remove("hidden", "ok", "err");
+  resultEl.textContent = "Comprobando backend…";
+  try {
+    const r = await api("/api/v1/test/backend-check", { method: "POST", body: "{}" });
+    if (r.ok) {
+      resultEl.classList.add("ok");
+      resultEl.textContent = `✓ ${r.detail || "Backend operativo"}${r.patient_id ? ` · patient ${r.patient_id}` : ""}`;
+    } else {
+      resultEl.classList.add("err");
+      resultEl.textContent = `✕ ${r.step || "error"}: ${r.error || "Sin respuesta"}`;
+    }
+  } catch (err) {
+    resultEl?.classList.add("err");
+    resultEl.textContent = `✕ ${err.message}`;
   }
 });
 

@@ -48,6 +48,7 @@ from nilo_node.state.repository import StateRepository
 from nilo_node.storage.manager import StorageManager
 from nilo_node.storage.paths import StoragePaths
 from nilo_node.storage.replication.manager import ReplicationManager, enabled_replication_target_ids
+from nilo_node.test_capture.manager import TestCaptureManager
 
 logger = logging.getLogger(__name__)
 
@@ -290,6 +291,16 @@ async def run_async(config_path: str | None = None) -> None:
     )
     retention_task = asyncio.create_task(_retention_loop(config, storage_manager))
 
+    test_capture = TestCaptureManager(
+        config,
+        node_id,
+        camera=camera_manager,
+        bluetooth=bluetooth_manager,
+        wifi=wifi_manager,
+        cardmed=cardmed_service,
+        mqtt=mqtt_service,
+    )
+
     app = create_app(
         node_id,
         config,
@@ -307,6 +318,7 @@ async def run_async(config_path: str | None = None) -> None:
         config_path=path,
         settings_store=settings_store,
         settings_applier=settings_applier,
+        test_capture=test_capture,
     )
     server = uvicorn.Server(
         uvicorn.Config(

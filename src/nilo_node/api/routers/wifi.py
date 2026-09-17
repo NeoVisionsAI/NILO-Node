@@ -33,6 +33,18 @@ def create_wifi_router(
     async def wifi_status() -> dict[str, Any]:
         return wifi.get_status().model_dump(mode="json")
 
+    @router.get("/ap-clients", dependencies=[auth])
+    async def wifi_ap_clients() -> dict[str, Any]:
+        clients = wifi.list_ap_clients()
+        cardmed = [c for c in clients if c.get("is_cardmed")]
+        other = [c for c in clients if not c.get("is_cardmed")]
+        return {
+            "clients": clients,
+            "cardmed": cardmed,
+            "other": other,
+            "total": len(clients),
+        }
+
     @router.post("/restart", dependencies=[auth])
     async def wifi_restart() -> dict[str, Any]:
         status = await wifi.restart()

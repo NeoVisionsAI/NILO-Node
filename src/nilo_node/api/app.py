@@ -17,6 +17,7 @@ from nilo_node.api.routers.devices import create_devices_router
 from nilo_node.api.routers.setup import create_setup_router
 from nilo_node.api.routers.storage import create_storage_router
 from nilo_node.api.routers.sync import create_sync_router
+from nilo_node.api.routers.test_capture import create_test_capture_router
 from nilo_node.api.routers.wifi import create_wifi_router
 from nilo_node.bluetooth.manager import BluetoothManager
 from nilo_node.camera.manager import CameraManager
@@ -32,6 +33,7 @@ from nilo_node.network.wifi_manager import WifiApManager
 from nilo_node.state.repository import StateRepository
 from nilo_node.storage.manager import StorageManager
 from nilo_node.storage.replication.manager import ReplicationManager
+from nilo_node.test_capture.manager import TestCaptureManager
 
 _SETUP_STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
 
@@ -53,6 +55,7 @@ def create_app(
     config_path: str | None = None,
     settings_store: RuntimeSettingsStore | None = None,
     settings_applier: SettingsApplier | None = None,
+    test_capture: TestCaptureManager | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NILO-Node Local API", version=__version__)
 
@@ -116,6 +119,8 @@ def create_app(
             bluetooth_manager,
         )
     )
+    if test_capture is not None:
+        app.include_router(create_test_capture_router(config, node_id, test_capture))
 
     if config.local_api.setup_enabled and _SETUP_STATIC.is_dir():
         app.mount("/setup", StaticFiles(directory=str(_SETUP_STATIC), html=True), name="setup")

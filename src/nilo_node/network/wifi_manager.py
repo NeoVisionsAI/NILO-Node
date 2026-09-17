@@ -478,8 +478,15 @@ dhcp-authoritative
 dhcp-range={self._wifi.dhcp_range_start},{self._wifi.dhcp_range_end},12h
 dhcp-option=option:router,{self._wifi.ap_ip}
 dhcp-option=option:dns-server,{self._wifi.ap_ip}
+dhcp-leasefile={self._config_dir / "dnsmasq.leases"}
 """
         path.write_text(content, encoding="utf-8")
+
+    def list_ap_clients(self) -> list[dict]:
+        from nilo_node.network.wifi_clients import discover_ap_clients
+
+        iface = self._active_interface or self.resolved_interface()
+        return [client.to_dict() for client in discover_ap_clients(self._config_dir, iface)]
 
     async def _capture_hostapd_debug(self, hostapd_conf: str) -> None:
         """Run hostapd -dd once and save full trace for diagnosis."""

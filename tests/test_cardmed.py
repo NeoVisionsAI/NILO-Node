@@ -139,6 +139,7 @@ def test_wifi_dnsmasq_config_syntax(tmp_path: Path) -> None:
     assert "port=0" in text
     assert "dhcp-authoritative" in text
     assert "dhcp-option=option:router,192.168.50.1" in text
+    assert "dhcp-leasefile=" in text
 
 
 def test_cardmed_register_and_upload(tmp_path: Path) -> None:
