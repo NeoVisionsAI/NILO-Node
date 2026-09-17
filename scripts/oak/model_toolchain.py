@@ -7,8 +7,8 @@ YOLO pose:  .pt → ONNX → OpenVINO IR (host or Myriad blob via blobconverter)
 
 Usage:
   python scripts/oak/model_toolchain.py prepare --backend mediapipe
-  python scripts/oak/model_toolchain.py prepare --backend yolo --weights yolov8n-pose.pt
-  python scripts/oak/model_toolchain.py export --weights yolov8n-pose.pt --name yolo-pose-n
+  python scripts/oak/model_toolchain.py prepare --backend yolo --weights yolo26n-pose.pt
+  python scripts/oak/model_toolchain.py export --weights yolo26n-pose.pt --name yolo-pose-n
 """
 
 from __future__ import annotations
@@ -206,7 +206,7 @@ def cmd_prepare(args: argparse.Namespace) -> None:
         prepare_mediapipe(out, name=args.name)
     elif args.backend == "yolo":
         if not args.weights:
-            raise SystemExit("--weights required for yolo (e.g. yolov8n-pose.pt)")
+            raise SystemExit("--weights required for yolo (e.g. yolo26n-pose.pt)")
         prepare_yolo(
             Path(args.weights),
             out,

@@ -66,6 +66,7 @@ class CameraManager:
             result = await self._model_runtime.load(
                 backend,  # type: ignore[arg-type]
                 placement=placement,  # type: ignore[arg-type]
+                yolo_weights=self._camera_cfg.yolo_pose_weights,
             )
             if backend in ("mediapipe", "yolo"):
                 self._camera_cfg.pose_backend = backend  # type: ignore[assignment]

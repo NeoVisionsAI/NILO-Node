@@ -7,9 +7,11 @@ from pathlib import Path
 
 import numpy as np
 
+from nilo_node.camera.pose.yolo_weights import DEFAULT_YOLO_POSE_WEIGHTS
+
 logger = logging.getLogger(__name__)
 
-DEFAULT_WEIGHTS = Path("/data/models/pose/yolo/yolov8n-pose.pt")
+DEFAULT_WEIGHTS = Path("/data/models/pose/yolo") / DEFAULT_YOLO_POSE_WEIGHTS
 YOLO_POSE_DIR = Path("/data/models/pose/yolo/yolo-pose")
 
 
@@ -41,7 +43,7 @@ class YoloPoseEngine:
     @staticmethod
     def _resolve_weights() -> Path | None:
         candidates = [
-            YOLO_POSE_DIR / "yolov8n-pose.pt",
+            YOLO_POSE_DIR / DEFAULT_YOLO_POSE_WEIGHTS,
             DEFAULT_WEIGHTS,
         ]
         manifest = YOLO_POSE_DIR / "manifest.json"

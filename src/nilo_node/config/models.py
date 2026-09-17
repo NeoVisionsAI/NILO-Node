@@ -84,6 +84,7 @@ class CameraConfig(BaseModel):
     pose_fps: int = 15
     pose_backend: Literal["mediapipe", "yolo", "custom"] = "mediapipe"
     pose_model: str = "mediapipe"
+    yolo_pose_weights: str = "yolo26n-pose.pt"
     pose_plugin: str = ""
     tof_storage_mode: Literal["lossless", "compressed"] = "lossless"
     reconnect_enabled: bool = True

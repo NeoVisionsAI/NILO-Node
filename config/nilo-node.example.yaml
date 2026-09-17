@@ -79,6 +79,7 @@ camera:
   pose_fps: 15
   pose_backend: "mediapipe"   # mediapipe | yolo | custom
   pose_model: "mediapipe"
+  yolo_pose_weights: "yolo26n-pose.pt"  # yolo26n-pose.pt | yolo26s-pose.pt | yolo26m-pose.pt ...
   pose_plugin: ""             # dotted path for custom backend class
   tof_storage_mode: "lossless"  # lossless (ffv1) | compressed (x265 gray16)
   reconnect_enabled: true

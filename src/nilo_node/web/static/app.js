@@ -473,6 +473,7 @@ function renderModelStatus(model) {
   else if (loaded && model.placement === "device" && model.backend === "yolo") {
     rows.push(["Blob Myriad", model.blob_path ? "Listo" : "Pendiente (solo CPU por ahora)"]);
   }
+  if (model.yolo_weights) rows.push(["Pesos YOLO", model.yolo_weights]);
   el.innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join("");
   if (model.backend) setCamModelBackend(model.backend);
   updateCamModelActionButton(model);

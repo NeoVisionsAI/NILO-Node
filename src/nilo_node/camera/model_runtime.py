@@ -25,6 +25,7 @@ class ModelRuntimeState:
     message: str | None = None
     last_error: str | None = None
     engine_available: bool = False
+    yolo_weights: str | None = None
 
     def inference_ready(self) -> bool:
         """True when host pose-test / CPU inference can run."""
@@ -65,7 +66,8 @@ class ModelRuntimeState:
         elif backend == "yolo" and self.placement == "device":
             self.message = "YOLO cargado para inferencia en cámara OAK (blob listo)"
         elif backend == "yolo":
-            self.message = "YOLO listo en el nodo (CPU/Ultralytics)"
+            label = self.yolo_weights or "yolo26n-pose.pt"
+            self.message = f"YOLO ({label}) listo en el nodo (CPU/Ultralytics)"
         else:
             self.message = f"Modelo {backend} listo"
 
@@ -80,6 +82,7 @@ class ModelRuntimeState:
             "message": self.message,
             "last_error": self.last_error,
             "engine_available": self.engine_available,
+            "yolo_weights": self.yolo_weights,
             "inference_ready": self.inference_ready(),
             "device_blob_ready": self.device_blob_ready(),
         }
@@ -114,6 +117,7 @@ class CameraModelRuntime:
                 message=data.get("message"),
                 last_error=data.get("last_error"),
                 engine_available=bool(data.get("engine_available")),
+                yolo_weights=data.get("yolo_weights"),
             )
             if self._state.loaded:
                 if not self._state.engine_available:
@@ -136,14 +140,20 @@ class CameraModelRuntime:
         *,
         placement: Placement = "host",
         build_blob: bool | None = None,
+        yolo_weights: str | None = None,
     ) -> dict[str, Any]:
         self._state.last_error = None
         self._state.backend = backend
         self._state.placement = placement
+        self._state.yolo_weights = yolo_weights if backend == "yolo" else None
         want_blob = build_blob if build_blob is not None else placement == "device"
 
         try:
-            manifest = await self._prepare_backend(backend, blob=want_blob)
+            manifest = await self._prepare_backend(
+                backend,
+                blob=want_blob,
+                yolo_weights=yolo_weights,
+            )
         except Exception as exc:
             self._state.loaded = False
             self._state.last_error = str(exc)
@@ -187,7 +197,13 @@ class CameraModelRuntime:
         self._persist()
         return self._state.to_dict()
 
-    async def _prepare_backend(self, backend: Backend, *, blob: bool) -> dict[str, Any]:
+    async def _prepare_backend(
+        self,
+        backend: Backend,
+        *,
+        blob: bool,
+        yolo_weights: str | None = None,
+    ) -> dict[str, Any]:
         import asyncio
 
         model_dir = self._models_dir / backend
@@ -207,7 +223,7 @@ class CameraModelRuntime:
             (model_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
             return manifest
 
-        return await asyncio.to_thread(self._prepare_yolo, model_dir, blob)
+        return await asyncio.to_thread(self._prepare_yolo, model_dir, blob, yolo_weights)
 
     @staticmethod
     def _resolve_model_toolchain() -> Path:
@@ -242,9 +258,15 @@ class CameraModelRuntime:
         )
 
     @staticmethod
-    def _prepare_yolo(model_dir: Path, blob: bool) -> dict[str, Any]:
+    def _prepare_yolo(
+        model_dir: Path,
+        blob: bool,
+        yolo_weights: str | None = None,
+    ) -> dict[str, Any]:
         import importlib.util
         import sys
+
+        from nilo_node.camera.pose.yolo_weights import DEFAULT_YOLO_POSE_WEIGHTS, ensure_yolo_pose_weights
 
         toolchain = CameraModelRuntime._resolve_model_toolchain()
         module_name = "oak_model_toolchain"
@@ -255,19 +277,9 @@ class CameraModelRuntime:
         sys.modules[module_name] = mod
         spec.loader.exec_module(mod)
 
-        weights = model_dir / "yolov8n-pose.pt"
-        if not weights.is_file():
-            from ultralytics import YOLO
-
-            YOLO("yolov8n-pose.pt")
-            default = Path.home() / ".cache" / "ultralytics"
-            candidates = list(default.rglob("yolov8n-pose.pt")) if default.is_dir() else []
-            if candidates:
-                weights.write_bytes(candidates[0].read_bytes())
-            else:
-                raise FileNotFoundError(
-                    "Descarga yolov8n-pose.pt primero o ejecuta prepare desde scripts/oak"
-                )
+        weights_id = Path(yolo_weights or DEFAULT_YOLO_POSE_WEIGHTS).name
+        weights = model_dir / weights_id
+        ensure_yolo_pose_weights(weights_id, weights)
 
         manifest_obj = mod.prepare_yolo(
             weights,
