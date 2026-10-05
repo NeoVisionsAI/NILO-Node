@@ -317,13 +317,40 @@ class TestCaptureManager:
         user = email or os.environ.get("NILO_EMAIL", "clinician@niloai.net")
         pwd = password or os.environ.get("NILO_PASSWORD", "clinician")
 
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0), follow_redirects=True) as client:
-            login = await client.post(
-                f"{api}/auth/login",
-                data={"username": user, "password": pwd},
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-            )
+        logger.info(
+            "Backend ingestion check: api=%s node_id=%s user=%s",
+            api,
+            node_id,
+            user,
+        )
+
+        try:
+            client_ctx = httpx.AsyncClient(timeout=httpx.Timeout(15.0), follow_redirects=True)
+        except Exception as exc:
+            logger.warning("Backend check client init failed: %s", exc)
+            return {"ok": False, "step": "client", "error": str(exc), "api_base": api}
+
+        async with client_ctx as client:
+            try:
+                login = await client.post(
+                    f"{api}/auth/login",
+                    data={"username": user, "password": pwd},
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+            except httpx.HTTPError as exc:
+                logger.warning("Backend login request failed (%s): %s", api, exc)
+                return {
+                    "ok": False,
+                    "step": "login",
+                    "error": f"No se pudo conectar a {api}: {exc}",
+                    "api_base": api,
+                }
             if login.status_code != 200:
+                logger.warning(
+                    "Backend login HTTP %s: %s",
+                    login.status_code,
+                    login.text[:200],
+                )
                 return {
                     "ok": False,
                     "step": "login",
@@ -335,12 +362,26 @@ class TestCaptureManager:
             if not token:
                 return {"ok": False, "step": "login", "error": "Sin access_token", "api_base": api}
 
-            patients = await client.get(
-                f"{api}/patients",
-                params={"node_id": node_id, "active_only": "true"},
-                headers={"Authorization": f"Bearer {token}"},
-            )
+            try:
+                patients = await client.get(
+                    f"{api}/patients",
+                    params={"node_id": node_id, "active_only": "true"},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+            except httpx.HTTPError as exc:
+                logger.warning("Backend patients request failed: %s", exc)
+                return {
+                    "ok": False,
+                    "step": "patients",
+                    "error": str(exc),
+                    "api_base": api,
+                }
             if patients.status_code != 200:
+                logger.warning(
+                    "Backend patients HTTP %s: %s",
+                    patients.status_code,
+                    patients.text[:200],
+                )
                 return {
                     "ok": False,
                     "step": "patients",
@@ -369,10 +410,12 @@ class TestCaptureManager:
                     "api_base": api,
                     "patient_count": count,
                 }
-            return {
+            result = {
                 "ok": True,
                 "api_base": api,
                 "patient_id": patient_id,
                 "patient_count": count,
                 "detail": "Backend operativo — login y paciente asignado OK",
             }
+            logger.info("Backend ingestion check OK: patient_id=%s api=%s", patient_id, api)
+            return result

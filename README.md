@@ -186,6 +186,8 @@ From a pre-built registry image (no git clone):
 sudo NILO_IMAGE=ghcr.io/neovisions/nilo-node:latest ./scripts/deploy.sh install
 ```
 
+**Recommended for production VMs (GHCR, no source on disk):** see [`docs/10.ghcr_nilo_node_deploy.md`](docs/10.ghcr_nilo_node_deploy.md) — `deploy/vm-ghcr/` + `./update.sh` after each push to `main`.
+
 ### Deploy script commands
 
 | Command | Description |

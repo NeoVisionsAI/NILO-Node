@@ -150,6 +150,8 @@ activemq-data/
 # Environments
 .env
 .envrc
+credentials.env
+**/credentials.env
 .venv
 env/
 venv/

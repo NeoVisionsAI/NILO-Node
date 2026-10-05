@@ -71,6 +71,8 @@ let btWaveformAnim = null;
 let exportEthernetDevices = [];
 let testPollTimer = null;
 let testRunning = false;
+let testDurationTotal = 60;
+const TEST_TIMER_CIRC = 326.73;
 
 const MEDIAPIPE_POSE = {
   points: [
@@ -1917,19 +1919,68 @@ const TEST_KIND_ICON = {
   session: "⏱",
 };
 
+function clampTestDuration(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 60;
+  return Math.max(5, Math.min(3600, Math.round(n)));
+}
+
+function readTestDurationInput() {
+  return clampTestDuration($("test-duration-sec")?.value ?? 60);
+}
+
+function setTestTimerProgress(remaining, total) {
+  const progress = $("test-timer-progress");
+  const valueEl = $("test-countdown-value");
+  const safeTotal = Math.max(1, total || 1);
+  const safeRemaining = Math.max(0, remaining ?? 0);
+  if (valueEl) valueEl.textContent = String(safeRemaining);
+  if (progress) {
+    const ratio = safeRemaining / safeTotal;
+    progress.style.strokeDashoffset = String(TEST_TIMER_CIRC * (1 - ratio));
+  }
+}
+
+function updateTestTimerPreview() {
+  const phase = $("test-timer-panel")?.dataset.phase || "idle";
+  if (phase === "running" || phase === "finished") return;
+  const duration = readTestDurationInput();
+  testDurationTotal = duration;
+  setTestTimerProgress(duration, duration);
+  const label = $("test-timer-label");
+  if (label) label.textContent = "Duración configurada";
+}
+
+function setTestBackendStatus(state, title, detail) {
+  const box = $("test-backend-status");
+  const titleEl = $("test-backend-status-title");
+  const detailEl = $("test-backend-status-detail");
+  if (box) box.dataset.state = state;
+  if (titleEl) titleEl.textContent = title;
+  if (detailEl) detailEl.textContent = detail;
+}
+
 function renderTestDeviceList(devices) {
   const list = $("test-device-list");
+  const badge = $("test-sources-badge");
   if (!list) return;
   list.innerHTML = "";
-  for (const dev of devices || []) {
+  const rows = devices || [];
+  const online = rows.filter((d) => d.connected).length;
+  if (badge) {
+    badge.textContent = rows.length ? `${online}/${rows.length} conectadas` : "Sin fuentes";
+    badge.classList.toggle("partial", online > 0 && online < rows.length);
+  }
+  for (const dev of rows) {
     const li = document.createElement("li");
-    if (!dev.connected) li.classList.add("offline");
+    li.classList.add(dev.connected ? "online" : "offline");
     li.innerHTML = `
       <span class="test-dev-icon">${TEST_KIND_ICON[dev.kind] || "•"}</span>
       <div class="test-dev-copy">
         <strong>${dev.label}</strong>
         <span>${dev.detail || "—"}</span>
       </div>
+      <span class="test-dev-state">${dev.connected ? "OK" : "Off"}</span>
     `;
     list.appendChild(li);
   }
@@ -1957,6 +2008,7 @@ function renderTestFeeds(status) {
         return `<div class="test-feed-line"><time>${entry.at}</time><span>${entry.message}${metrics}</span></div>`;
       })
       .join("");
+    if (testRunning && (feeds[id] || []).length) card.classList.add("active");
     card.innerHTML = `
       <div class="test-feed-card-head"><h4>${title}</h4><span class="hint">${dev?.kind || "log"}</span></div>
       <div class="test-feed-card-body">${lines || '<span class="hint">Esperando eventos…</span>'}</div>
@@ -1969,26 +2021,46 @@ function updateTestUi(status) {
   const phase = status.phase || "idle";
   testRunning = phase === "running";
   const toggle = $("test-toggle");
-  const countdown = $("test-countdown");
-  const countdownVal = $("test-countdown-value");
+  const panel = $("test-timer-panel");
+  const label = $("test-timer-label");
   const hint = $("test-phase-hint");
+  const sessionLabel = $("test-session-label");
+  const total = status.duration_sec || testDurationTotal || readTestDurationInput();
+
+  if (panel) panel.dataset.phase = phase;
   if (toggle) {
     toggle.textContent = testRunning ? "Parar" : "Iniciar";
     toggle.classList.toggle("primary", !testRunning);
     toggle.classList.toggle("secondary", testRunning);
+    toggle.classList.toggle("test-btn-stop", testRunning);
   }
-  if (countdown) countdown.classList.toggle("hidden", !testRunning && phase !== "finished");
-  if (countdownVal) countdownVal.textContent = String(status.remaining_sec ?? 0);
-  if (hint) {
-    hint.textContent =
-      phase === "running"
-        ? `Recogida en curso — sesión ${status.session_id || ""}`
-        : phase === "finished"
-          ? "Prueba completada. Revisa los registros por dispositivo."
-          : phase === "stopped"
-            ? "Prueba detenida."
-            : "Simula una recogida temporal para validar fuentes antes del volcado al backend NILO.";
+
+  if (phase === "running") {
+    testDurationTotal = total;
+    setTestTimerProgress(status.remaining_sec ?? 0, total);
+    if (label) label.textContent = "Tiempo restante";
+    if (hint) hint.textContent = "Recogida en curso — observa el registro en vivo abajo.";
+    if (sessionLabel) {
+      sessionLabel.textContent = status.session_id ? `Sesión: ${status.session_id}` : "";
+      sessionLabel.classList.remove("hidden");
+    }
+  } else if (phase === "finished") {
+    setTestTimerProgress(0, total);
+    if (label) label.textContent = "Completado";
+    if (hint) hint.textContent = "Prueba finalizada. Revisa los registros por dispositivo.";
+    if (sessionLabel) sessionLabel.classList.add("hidden");
+  } else if (phase === "stopped") {
+    setTestTimerProgress(readTestDurationInput(), readTestDurationInput());
+    if (label) label.textContent = "Detenido";
+    if (hint) hint.textContent = "Prueba detenida manualmente.";
+    if (sessionLabel) sessionLabel.classList.add("hidden");
+    updateTestTimerPreview();
+  } else {
+    updateTestTimerPreview();
+    if (hint) hint.textContent = "Valida fuentes locales y conexión al backend NILO.";
+    if (sessionLabel) sessionLabel.classList.add("hidden");
   }
+
   renderTestDeviceList(status.devices);
   renderTestFeeds(status);
 }
@@ -2014,11 +2086,16 @@ function startTestPolling() {
 }
 
 async function loadTestTab(options = {}) {
+  updateTestTimerPreview();
   const status = await api("/api/v1/test/status", options);
+  if (status.duration_sec) testDurationTotal = status.duration_sec;
   updateTestUi(status);
   if (status.phase === "running") startTestPolling();
   else stopTestPolling();
 }
+
+$("test-duration-sec")?.addEventListener("input", updateTestTimerPreview);
+$("test-duration-sec")?.addEventListener("change", updateTestTimerPreview);
 
 $("cardmed-refresh")?.addEventListener("click", () => {
   loadCardmedTab().catch((err) => showToast(err.message, "error"));
@@ -2034,7 +2111,8 @@ $("test-toggle")?.addEventListener("click", async () => {
       return;
     }
     const sessionId = $("test-session-id")?.value?.trim() || "";
-    const durationSec = Number($("test-duration-sec")?.value || 60);
+    const durationSec = readTestDurationInput();
+    testDurationTotal = durationSec;
     const status = await api("/api/v1/test/start", {
       method: "POST",
       body: JSON.stringify({ session_id: sessionId, duration_sec: durationSec }),
@@ -2048,21 +2126,24 @@ $("test-toggle")?.addEventListener("click", async () => {
 });
 
 $("test-backend-check")?.addEventListener("click", async () => {
-  const resultEl = $("test-backend-result");
-  resultEl?.classList.remove("hidden", "ok", "err");
-  resultEl.textContent = "Comprobando backend…";
+  setTestBackendStatus("checking", "Comprobando backend…", "Login y paciente asignado al nodo");
   try {
     const r = await api("/api/v1/test/backend-check", { method: "POST", body: "{}" });
     if (r.ok) {
-      resultEl.classList.add("ok");
-      resultEl.textContent = `✓ ${r.detail || "Backend operativo"}${r.patient_id ? ` · patient ${r.patient_id}` : ""}`;
+      setTestBackendStatus(
+        "ok",
+        "Backend conectado",
+        `${r.detail || "Operativo"}${r.patient_id ? ` · patient ${r.patient_id}` : ""}${r.api_base ? ` · ${r.api_base}` : ""}`,
+      );
+      showToast("Backend operativo", "ok");
     } else {
-      resultEl.classList.add("err");
-      resultEl.textContent = `✕ ${r.step || "error"}: ${r.error || "Sin respuesta"}`;
+      const detail = [r.step && `Paso: ${r.step}`, r.api_base, r.error].filter(Boolean).join(" — ");
+      setTestBackendStatus("err", "Backend no disponible", detail || "Sin respuesta");
+      showToast(r.error || "Error comprobando backend", "error");
     }
   } catch (err) {
-    resultEl?.classList.add("err");
-    resultEl.textContent = `✕ ${err.message}`;
+    setTestBackendStatus("err", "Error de red", err.message);
+    showToast(err.message, "error");
   }
 });
 
@@ -2079,4 +2160,5 @@ initSubtabs("mqtt-subtabs");
 initMonitoringExportPanel();
 initPoseEstimatorPicker();
 initLandmarkPresets();
+updateTestTimerPreview();
 updatePageHeading("dashboard");

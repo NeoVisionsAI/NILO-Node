@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=17" />
 </head>
 <body>
   <div id="api-loading-bar" class="api-loading-bar" aria-hidden="true"></div>
@@ -635,42 +635,75 @@
       </section>
 
       <section id="tab-test" class="page hidden">
-        <div class="card test-capture-hero">
-          <div class="test-capture-controls">
-            <div class="test-capture-fields">
-              <label>
-                <span>ID de sesión</span>
-                <input id="test-session-id" type="text" placeholder="test-manual-001" />
+        <div class="card test-dashboard">
+          <div class="test-dashboard-grid">
+            <div class="test-config-col">
+              <p class="test-section-kicker">Configuración</p>
+              <label class="field-select test-field">
+                <span class="field-select-label">ID de sesión</span>
+                <input id="test-session-id" class="test-input" type="text" placeholder="test-manual-001" autocomplete="off" />
+                <span class="test-field-hint">Identificador libre para esta prueba de volcado.</span>
               </label>
-              <label>
-                <span>Duración (segundos)</span>
-                <input id="test-duration-sec" type="number" min="5" max="3600" value="60" />
+              <label class="field-select test-field">
+                <span class="field-select-label">Duración</span>
+                <div class="test-duration-row">
+                  <input id="test-duration-sec" class="test-input test-input-number" type="number" min="5" max="3600" value="60" />
+                  <span class="test-duration-suffix">segundos</span>
+                </div>
+                <span class="test-field-hint">Entre 5 s y 1 hora. El contador usará este valor.</span>
               </label>
+              <div class="test-actions-row">
+                <button type="button" id="test-toggle" class="btn primary test-btn-start">Iniciar</button>
+                <button type="button" id="test-backend-check" class="btn secondary">Comprobar backend</button>
+              </div>
+              <div id="test-backend-status" class="test-backend-status" data-state="unknown">
+                <span class="test-backend-dot" aria-hidden="true"></span>
+                <div class="test-backend-copy">
+                  <strong id="test-backend-status-title">Backend sin comprobar</strong>
+                  <span id="test-backend-status-detail">Pulsa «Comprobar backend» antes de iniciar.</span>
+                </div>
+              </div>
             </div>
-            <div class="test-capture-actions">
-              <button type="button" id="test-toggle" class="btn primary">Iniciar</button>
-              <button type="button" id="test-backend-check" class="btn secondary">Comprobar conexión</button>
+
+            <div class="test-timer-col">
+              <div id="test-timer-panel" class="test-timer-panel" data-phase="idle">
+                <p id="test-timer-label" class="test-timer-label">Duración configurada</p>
+                <div class="test-timer-ring" aria-hidden="true">
+                  <svg viewBox="0 0 120 120" class="test-timer-svg">
+                    <circle class="test-timer-track" cx="60" cy="60" r="52" />
+                    <circle id="test-timer-progress" class="test-timer-progress" cx="60" cy="60" r="52" />
+                  </svg>
+                  <div class="test-timer-center">
+                    <span id="test-countdown-value" class="test-countdown-value">60</span>
+                    <span class="test-countdown-unit">s</span>
+                  </div>
+                </div>
+                <p id="test-phase-hint" class="test-phase-hint">Valida fuentes locales y conexión al backend NILO.</p>
+                <p id="test-session-label" class="test-session-label hidden"></p>
+              </div>
             </div>
           </div>
-          <div id="test-countdown" class="test-countdown hidden">
-            <span class="test-countdown-label">Tiempo restante</span>
-            <span id="test-countdown-value" class="test-countdown-value">60</span>
-            <span class="test-countdown-unit">s</span>
-          </div>
-          <div id="test-backend-result" class="health-result hidden"></div>
-          <p id="test-phase-hint" class="hint">Simula una recogida temporal para validar fuentes antes del volcado al backend NILO.</p>
         </div>
 
-        <div class="card">
-          <h3>Fuentes incluidas en la prueba</h3>
+        <div class="card test-sources-card">
+          <div class="card-head-row">
+            <div>
+              <h3>Fuentes de la prueba</h3>
+              <p class="hint">Dispositivos incluidos en la recogida temporal.</p>
+            </div>
+            <span id="test-sources-badge" class="test-sources-badge">—</span>
+          </div>
           <ul id="test-device-list" class="test-device-list"></ul>
         </div>
 
-        <div id="test-feed-grid" class="test-feed-grid"></div>
+        <div>
+          <h3 class="test-feeds-title">Registro en vivo</h3>
+          <div id="test-feed-grid" class="test-feed-grid"></div>
+        </div>
       </section>
     </div>
   </div>
 
-  <script src="app.js?v=16"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
