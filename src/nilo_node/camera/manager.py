@@ -70,11 +70,24 @@ class CameraManager:
             )
             if backend in ("mediapipe", "yolo"):
                 self._camera_cfg.pose_backend = backend  # type: ignore[assignment]
+            self._apply_loaded_pose_runtime()
             return result
+
+    def _apply_loaded_pose_runtime(self) -> None:
+        state = self._model_runtime.state
+        pipeline = self._pipeline
+        if hasattr(pipeline, "apply_pose_runtime"):
+            pipeline.apply_pose_runtime(state if state.loaded else None)
+        if state.loaded and state.placement == "device" and state.backend == "yolo":
+            session = getattr(pipeline, "_session", None)
+            if session is not None and state.blob_path:
+                session.pose_blob_path = state.blob_path  # type: ignore[attr-defined]
 
     async def unload_pose_model(self) -> dict[str, object]:
         async with self._lock:
-            return await self._model_runtime.unload()
+            result = await self._model_runtime.unload()
+            self._apply_loaded_pose_runtime()
+            return result
 
     async def test_loaded_model(self) -> dict[str, object]:
         state = self._model_runtime.state
@@ -302,6 +315,10 @@ class CameraManager:
         cfg = self._camera_cfg.model_copy(deep=True)
         if state.loaded and state.backend in ("mediapipe", "yolo"):
             cfg.pose_backend = state.backend  # type: ignore[assignment]
+        from nilo_node.camera.pose.factory import build_pose_engine_from_runtime
+
+        if state.loaded:
+            return build_pose_engine_from_runtime(cfg, state)
         return build_pose_engine(cfg)
 
     def set_campaign(self, campaign: Campaign | None) -> None:

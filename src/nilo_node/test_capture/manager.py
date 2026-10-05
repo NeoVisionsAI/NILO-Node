@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Any, Literal
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
@@ -18,6 +20,9 @@ from nilo_node.mqtt.service import MqttService
 from nilo_node.network.wifi_manager import WifiApManager
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from nilo_node.ingestion.export_orchestrator import ExportOrchestrator
 
 SessionPhase = Literal["idle", "running", "finished", "stopped"]
 
@@ -33,6 +38,8 @@ class TestCaptureManager:
         wifi: WifiApManager,
         cardmed: CardmedService,
         mqtt: MqttService | None,
+        export_orchestrator: ExportOrchestrator | None = None,
+        storage_base: Path | None = None,
     ) -> None:
         self._config = config
         self._node_id = node_id
@@ -41,6 +48,8 @@ class TestCaptureManager:
         self._wifi = wifi
         self._cardmed = cardmed
         self._mqtt = mqtt
+        self._export = export_orchestrator
+        self._storage_base = storage_base or Path(self._config.storage.base_path)
         self._lock = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
         self._phase: SessionPhase = "idle"
@@ -288,6 +297,7 @@ class TestCaptureManager:
                     self._phase = "finished"
                     self._remaining_sec = 0
                     self._append("session", "Prueba finalizada")
+            await self._finalize_test_export()
         except asyncio.CancelledError:
             async with self._lock:
                 if self._phase == "running":
@@ -299,6 +309,42 @@ class TestCaptureManager:
                 self._phase = "stopped"
                 self._last_error = str(exc)
                 self._append("session", f"Error: {exc}")
+
+    async def _finalize_test_export(self) -> None:
+        session_id = self._session_id or "test-unknown"
+        session_dir = self._storage_base / "test-sessions" / session_id
+        session_dir.mkdir(parents=True, exist_ok=True)
+        summary = {
+            "session_id": session_id,
+            "finished_at": self._now().isoformat(),
+            "devices": self._devices,
+            "feeds_tail": {k: v[-5:] for k, v in self._feeds.items()},
+        }
+        (session_dir / "session_summary.json").write_text(
+            json.dumps(summary, indent=2, default=str),
+            encoding="utf-8",
+        )
+        if self._export is None:
+            self._append("session", "Volcado: carpeta local test-sessions (orquestador no disponible)")
+            return
+        try:
+            result = await self._export.export_test_session_dir(session_dir)
+            ok_targets = [k for k, v in result.get("targets", {}).items() if v.get("ok")]
+            if ok_targets:
+                self._append(
+                    "session",
+                    f"Volcado completado → {', '.join(ok_targets)}",
+                    metrics={"export": result},
+                )
+            else:
+                self._append(
+                    "session",
+                    "Volcado configurado — revisa destinos en Monitorización o activa backend.ingestion",
+                    metrics={"export": result},
+                )
+        except Exception as exc:
+            logger.warning("Test session export failed: %s", exc)
+            self._append("session", f"Error en volcado: {exc}")
 
     @staticmethod
     async def check_backend_ingestion(

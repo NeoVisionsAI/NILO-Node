@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import importlib
 import logging
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from nilo_node.camera.pose.base import PoseEngine
 from nilo_node.camera.pose.mediapipe_engine import MediapipePoseEngine
 from nilo_node.camera.pose.stub_engine import StubPoseEngine
 from nilo_node.camera.pose.yolo_engine import YoloPoseEngine
+from nilo_node.camera.pose.yolo_openvino_engine import YoloOpenVinoPoseEngine
 from nilo_node.config.models import CameraConfig
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from nilo_node.camera.model_runtime import ModelRuntimeState
 
 
 def probe_pose_engine(backend: str) -> tuple[bool, str | None]:
@@ -35,7 +41,9 @@ def probe_pose_engine(backend: str) -> tuple[bool, str | None]:
             close()
 
 
-def build_pose_engine(config: CameraConfig) -> PoseEngine:
+def build_pose_engine(config: CameraConfig, *, runtime: "ModelRuntimeState | None" = None) -> PoseEngine:
+    if runtime is not None and runtime.loaded and runtime.backend:
+        return build_pose_engine_from_runtime(config, runtime)
     backend = config.pose_backend
     model = config.pose_model
 
@@ -51,6 +59,31 @@ def build_pose_engine(config: CameraConfig) -> PoseEngine:
         return _load_custom_engine(plugin, model)
 
     logger.warning("Unknown pose_backend=%s — using stub", backend)
+    return StubPoseEngine(model)
+
+
+def build_pose_engine_from_runtime(config: CameraConfig, runtime: "ModelRuntimeState") -> PoseEngine:
+    backend = runtime.backend or config.pose_backend
+    model = config.pose_model
+
+    if backend == "mediapipe":
+        return MediapipePoseEngine(model)
+
+    if backend == "yolo":
+        if runtime.openvino_xml:
+            ov = YoloOpenVinoPoseEngine(Path(runtime.openvino_xml))
+            if ov.available:
+                return ov
+        if runtime.placement == "device" and runtime.device_blob_ready():
+            logger.info(
+                "YOLO Myriad blob listo (%s); inferencia NN en grafo DepthAI en evolución — OpenVINO/CPU sobre frames OAK",
+                runtime.blob_path,
+            )
+        return YoloPoseEngine(model)
+
+    if backend == "custom":
+        return build_pose_engine(config)
+
     return StubPoseEngine(model)
 
 

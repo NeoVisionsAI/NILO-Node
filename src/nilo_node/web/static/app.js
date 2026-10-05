@@ -695,7 +695,8 @@ function loadDataExportSettings(dataExport = {}) {
   if (!form) return;
   for (const stream of EXPORT_STREAMS) {
     const cfg = dataExport[stream.id] || {};
-    const dest = cfg.destination || "local";
+    let dest = cfg.destination || "local";
+    if (dest === "backend") dest = "server";
     const radio = form.querySelector(`input[name="${stream.field}"][value="${dest}"]`);
     if (radio) radio.checked = true;
     const select = form.querySelector(`.export-eth-device[data-stream="${stream.id}"]`);
@@ -738,11 +739,81 @@ async function mockScanEthernetDevices() {
   populateEthernetDeviceSelects();
   renderEthernetDeviceList();
   if (statusEl) {
-    statusEl.textContent = `${exportEthernetDevices.length} dispositivo(s) detectado(s) — selección simulada (pendiente de backend)`;
+    statusEl.textContent = `${exportEthernetDevices.length} dispositivo(s) — selección simulada; volcado real vía backend/NAS en API /export/verify`;
   }
   progress?.classList.add("hidden");
   if (btn) btn.disabled = false;
   showToast("Escaneo Ethernet completado (simulación)", "ok");
+}
+
+function setExportProbeStatus(state, title, detail, raw) {
+  const statusEl = $("mon-export-probe-status");
+  const detailEl = $("mon-export-probe-detail");
+  statusEl?.classList.remove("hidden");
+  if (statusEl) {
+    statusEl.textContent = title || "";
+    statusEl.classList.toggle("text-ok", state === "ok");
+    statusEl.classList.toggle("text-error", state === "error");
+  }
+  if (detailEl) {
+    if (detail) {
+      detailEl.textContent = detail;
+      detailEl.classList.remove("hidden");
+    } else {
+      detailEl.classList.add("hidden");
+      detailEl.textContent = "";
+    }
+    if (raw) {
+      detailEl.textContent = typeof raw === "string" ? raw : JSON.stringify(raw, null, 2);
+      detailEl.classList.remove("hidden");
+    }
+  }
+}
+
+async function runExportProbe() {
+  const progress = $("mon-export-probe-progress");
+  const btn = $("mon-export-probe-run");
+  const duration = parseInt($("mon-export-probe-duration")?.value || "20", 10) || 20;
+  progress?.classList.remove("hidden");
+  if (btn) btn.disabled = true;
+  setExportProbeStatus("checking", "Generando sesión de prueba y volcando…", "");
+  try {
+    await api("/api/v1/setup/settings", {
+      method: "PATCH",
+      body: JSON.stringify({ monitoring: { data_export: collectDataExportSettings() } }),
+    });
+    const r = await api("/api/v1/export/probe", {
+      method: "POST",
+      body: JSON.stringify({ duration_sec: duration }),
+    });
+    if (r.ok) {
+      const steps = r.steps || {};
+      const parts = Object.entries(steps)
+        .filter(([k]) => k !== "cleanup")
+        .map(([k, v]) => `${k}: ${v?.ok === false ? "FAIL" : "OK"}`);
+      setExportProbeStatus(
+        "ok",
+        `Volcado OK (${r.probe_id || "probe"}) — ${parts.join(" · ") || "local"}`,
+        r.detail || "",
+        r,
+      );
+      showToast("Comprobación de volcado correcta", "ok");
+    } else {
+      setExportProbeStatus(
+        "error",
+        `Volcado con errores${r.failed_steps?.length ? `: ${r.failed_steps.join(", ")}` : ""}`,
+        r.detail || "",
+        r,
+      );
+      showToast(r.failed_steps?.[0] ? `Fallo en ${r.failed_steps[0]}` : "Error en volcado", "error");
+    }
+  } catch (err) {
+    setExportProbeStatus("error", err.message || "Error de red", "");
+    showToast(err.message || "Error comprobando volcado", "error");
+  } finally {
+    progress?.classList.add("hidden");
+    if (btn) btn.disabled = false;
+  }
 }
 
 function initMonitoringExportPanel() {
@@ -753,6 +824,9 @@ function initMonitoringExportPanel() {
   });
   $("mon-export-eth-scan")?.addEventListener("click", () => {
     mockScanEthernetDevices().catch((err) => showToast(err.message, "error"));
+  });
+  $("mon-export-probe-run")?.addEventListener("click", () => {
+    runExportProbe().catch((err) => showToast(err.message, "error"));
   });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();

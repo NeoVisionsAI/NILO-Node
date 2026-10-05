@@ -42,6 +42,11 @@ backend:
     enabled: true
     process_interval_sec: 60
     max_attempts: 10
+  # Ingestión NILO (docs/02) — rutas fijas /api/v1; activar cuando el backend esté montado
+  ingestion:
+    enabled: false
+    staff_email: "${NILO_EMAIL}"
+    staff_password: "${NILO_PASSWORD}"
 
 monitoring:
   offline_grace_sec: 3600

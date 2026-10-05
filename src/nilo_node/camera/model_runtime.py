@@ -64,7 +64,9 @@ class ModelRuntimeState:
                 "(requiere blobconverter)"
             )
         elif backend == "yolo" and self.placement == "device":
-            self.message = "YOLO cargado para inferencia en cámara OAK (blob listo)"
+            self.message = (
+                "YOLO cargado para OAK: blob Myriad listo; frames RGB desde cámara + inferencia OpenVINO/YOLO en nodo"
+            )
         elif backend == "yolo":
             label = self.yolo_weights or "yolo26n-pose.pt"
             self.message = f"YOLO ({label}) listo en el nodo (CPU/Ultralytics)"

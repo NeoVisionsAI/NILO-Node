@@ -407,7 +407,7 @@
         <div id="mon-panel-export" class="subtab-panel card hidden">
           <div class="export-intro">
             <h3>Volcado de datos</h3>
-            <p class="hint">Define dónde se almacena cada flujo durante la monitorización. La lógica de envío se configurará en una fase posterior.</p>
+            <p class="hint">Define dónde se almacena cada flujo. «Servidor NILO» usa la ingestión del backend; «NAS» copia al montaje configurado en YAML.</p>
           </div>
           <form id="monitoring-export-form" class="export-form">
             <div id="mon-export-streams" class="export-streams-list">
@@ -424,6 +424,7 @@
                   <div class="export-dest-options">
                     <label class="export-dest-option"><input type="radio" name="export_rgb_video" value="local" checked /><span>Local</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_rgb_video" value="server" /><span>Servidor NILO</span></label>
+                    <label class="export-dest-option"><input type="radio" name="export_rgb_video" value="nas" /><span>NAS</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_rgb_video" value="ethernet" /><span>Ethernet</span></label>
                   </div>
                 </fieldset>
@@ -450,6 +451,7 @@
                   <div class="export-dest-options">
                     <label class="export-dest-option"><input type="radio" name="export_tof_video" value="local" checked /><span>Local</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_tof_video" value="server" /><span>Servidor NILO</span></label>
+                    <label class="export-dest-option"><input type="radio" name="export_tof_video" value="nas" /><span>NAS</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_tof_video" value="ethernet" /><span>Ethernet</span></label>
                   </div>
                 </fieldset>
@@ -476,6 +478,7 @@
                   <div class="export-dest-options">
                     <label class="export-dest-option"><input type="radio" name="export_person_depth" value="local" checked /><span>Local</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_person_depth" value="server" /><span>Servidor NILO</span></label>
+                    <label class="export-dest-option"><input type="radio" name="export_person_depth" value="nas" /><span>NAS</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_person_depth" value="ethernet" /><span>Ethernet</span></label>
                   </div>
                 </fieldset>
@@ -502,6 +505,7 @@
                   <div class="export-dest-options">
                     <label class="export-dest-option"><input type="radio" name="export_pose_data" value="local" checked /><span>Local</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_pose_data" value="server" /><span>Servidor NILO</span></label>
+                    <label class="export-dest-option"><input type="radio" name="export_pose_data" value="nas" /><span>NAS</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_pose_data" value="ethernet" /><span>Ethernet</span></label>
                   </div>
                 </fieldset>
@@ -528,6 +532,7 @@
                   <div class="export-dest-options">
                     <label class="export-dest-option"><input type="radio" name="export_audio_data" value="local" checked /><span>Local</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_audio_data" value="server" /><span>Servidor NILO</span></label>
+                    <label class="export-dest-option"><input type="radio" name="export_audio_data" value="nas" /><span>NAS</span></label>
                     <label class="export-dest-option"><input type="radio" name="export_audio_data" value="ethernet" /><span>Ethernet</span></label>
                   </div>
                 </fieldset>
@@ -558,8 +563,24 @@
               <ul id="mon-export-eth-list" class="export-eth-device-list"></ul>
             </div>
 
+            <div id="mon-export-probe-panel" class="export-probe-panel card-inset">
+              <h4>Comprobar volcado</h4>
+              <p class="hint">Genera ~20&nbsp;s de datos inventados (vitales, pose, vídeo stub), los envía según los destinos guardados, hace GET de comprobación y limpia.</p>
+              <div class="export-probe-actions">
+                <label class="field-inline">Duración (s)
+                  <input type="number" id="mon-export-probe-duration" min="5" max="120" value="20" />
+                </label>
+                <button type="button" id="mon-export-probe-run" class="btn secondary">Comprobar volcado</button>
+              </div>
+              <div id="mon-export-probe-progress" class="progress-wrap hidden">
+                <div class="progress-label">Ejecutando prueba de volcado…</div>
+                <div class="progress-bar indeterminate"><span></span></div>
+              </div>
+              <p id="mon-export-probe-status" class="hint hidden"></p>
+              <pre id="mon-export-probe-detail" class="export-probe-detail hidden"></pre>
+            </div>
+
             <div class="export-form-foot">
-              <span class="export-draft-badge">Borrador — pendiente de implementación</span>
               <button type="submit" class="btn primary">Guardar volcado</button>
             </div>
           </form>
@@ -704,6 +725,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=17"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>

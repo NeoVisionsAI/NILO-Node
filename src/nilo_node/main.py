@@ -245,8 +245,22 @@ async def run_async(config_path: str | None = None) -> None:
         config, repo, paths, backend, storage_manager, upload_queue
     )
 
+    from nilo_node.ingestion.client import NiloIngestionClient
+    from nilo_node.ingestion.export_orchestrator import ExportOrchestrator
+
+    ingestion_client = NiloIngestionClient(config, node_id)
+    export_orchestrator = ExportOrchestrator(
+        config, node_id, settings_store, paths, ingestion_client
+    )
+
     async def on_chunk_finalized(chunk: ChunkRecord) -> None:
         await replication_manager.on_chunk_finalized(chunk)
+        chunk_path = Path(chunk.path)
+        if chunk_path.is_dir():
+            try:
+                await export_orchestrator.on_chunk_finalized(chunk, chunk_path)
+            except Exception as exc:
+                logger.warning("Portal export orchestrator failed chunk=%s: %s", chunk.chunk_id, exc)
 
     chunk_coordinator = ChunkCoordinator(
         repo,
@@ -299,6 +313,8 @@ async def run_async(config_path: str | None = None) -> None:
         wifi=wifi_manager,
         cardmed=cardmed_service,
         mqtt=mqtt_service,
+        export_orchestrator=export_orchestrator,
+        storage_base=storage_base,
     )
 
     app = create_app(
@@ -319,6 +335,7 @@ async def run_async(config_path: str | None = None) -> None:
         settings_store=settings_store,
         settings_applier=settings_applier,
         test_capture=test_capture,
+        export_orchestrator=export_orchestrator,
     )
     server = uvicorn.Server(
         uvicorn.Config(

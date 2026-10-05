@@ -39,6 +39,14 @@ class UploadQueueConfig(BaseModel):
     max_attempts: int = 10
 
 
+class BackendIngestionConfig(BaseModel):
+    """Platform ingestión spec docs/02 (JWT staff + presigned MinIO)."""
+
+    enabled: bool = False
+    staff_email: str = "${NILO_EMAIL}"
+    staff_password: str = "${NILO_PASSWORD}"
+
+
 class BackendConfig(BaseModel):
     enabled: bool = True
     base_url: str = "https://api.nilo.example"
@@ -51,6 +59,7 @@ class BackendConfig(BaseModel):
     endpoints: BackendEndpoints = Field(default_factory=BackendEndpoints)
     adapters: dict[str, AdapterToggle] = Field(default_factory=dict)
     upload_queue: UploadQueueConfig = Field(default_factory=UploadQueueConfig)
+    ingestion: BackendIngestionConfig = Field(default_factory=BackendIngestionConfig)
 
 
 class MonitoringConfig(BaseModel):

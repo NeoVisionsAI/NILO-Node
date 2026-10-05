@@ -53,6 +53,7 @@ class DepthAiDeviceSession:
         self._graph: Any = None
         self._device: Any = None
         self._has_depth = False
+        self.pose_blob_path: str | None = None
 
     @property
     def is_open(self) -> bool:

@@ -135,9 +135,18 @@ class DepthAiCapturePipeline(CapturePipeline):
         self._pose_engine: Any = None
         self._use_synthetic = False
 
+    def _runtime_state(self):
+        return getattr(self, "_pose_runtime_state", None)
+
+    def apply_pose_runtime(self, state: object | None) -> None:
+        self._pose_runtime_state = state
+        if self._pose_engine is not None and hasattr(self._pose_engine, "close"):
+            self._pose_engine.close()  # type: ignore[union-attr]
+        self._pose_engine = None
+
     def _get_pose_engine(self):
         if self._pose_engine is None:
-            self._pose_engine = build_pose_engine(self._cfg)
+            self._pose_engine = build_pose_engine(self._cfg, runtime=self._runtime_state())
         return self._pose_engine
 
     async def start(self, device_id: str | None) -> None:
