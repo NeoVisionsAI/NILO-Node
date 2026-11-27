@@ -54,6 +54,7 @@ write_credentials() {
     for key in NILO_NODE_IMAGE NILO_CONFIG_PATH NILO_LOCAL_API_TOKEN NILO_SETUP_USERNAME NILO_SETUP_PASSWORD \
       NILO_WIFI_PASSWORD NILO_BACKEND_API_KEY NILO_BACKEND_CLIENT_ID NILO_BACKEND_CLIENT_SECRET \
       NILO_API_BASE NILO_NODE_ID NILO_EMAIL NILO_PASSWORD NILO_NAS_MOUNT_PATH \
+      CARDMED_API_BASE CARDMED_LOGIN_USER CARDMED_LOGIN_PASSWORD \
       NILO_MQTT_USERNAME NILO_MQTT_PASSWORD WIFI_ROUTER_PASSWORD PULSE_SERVER; do
       printf '%s=%s\n' "${key}" "${ENV_MAP[${key}]:-}"
     done
@@ -94,6 +95,13 @@ section_nas() {
   log "Recuerda: en nilo-node.yaml → replication.targets.nas.mount_path debe coincidir"
 }
 
+section_cardmed() {
+  log "--- CardMed API (monitor / OCR) ---"
+  ENV_MAP[CARDMED_API_BASE]="$(read_var "CARDMED_API_BASE" "$(get CARDMED_API_BASE 'https://icass.ugr.es/cardmed/api')")"
+  ENV_MAP[CARDMED_LOGIN_USER]="$(read_var "CARDMED_LOGIN_USER" "$(get CARDMED_LOGIN_USER)")"
+  ENV_MAP[CARDMED_LOGIN_PASSWORD]="$(read_var "CARDMED_LOGIN_PASSWORD" "$(get CARDMED_LOGIN_PASSWORD)" 1)"
+}
+
 section_mqtt() {
   log "--- MQTT / red ---"
   ENV_MAP[NILO_MQTT_USERNAME]="$(read_var "MQTT user" "$(get NILO_MQTT_USERNAME)")"
@@ -107,6 +115,7 @@ run_all_sections() {
   section_portal
   section_backend
   section_nas
+  section_cardmed
   section_mqtt
 }
 

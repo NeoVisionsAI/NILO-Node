@@ -62,12 +62,22 @@ class BackendConfig(BaseModel):
     ingestion: BackendIngestionConfig = Field(default_factory=BackendIngestionConfig)
 
 
+class ExportQueueConfig(BaseModel):
+    """Background volcado (portal NAS / ingestión) — no bloquea captura."""
+
+    enabled: bool = True
+    process_interval_sec: int = 5
+    max_attempts: int = 25
+    max_parallel: int = 3
+
+
 class MonitoringConfig(BaseModel):
     offline_grace_sec: int = 3600
     default_chunk_duration_sec: int = 300
     schedule_tick_sec: int = 5
     dev_campaign: dict[str, Any] | None = None
     recover_on_startup: bool = True
+    export_queue: ExportQueueConfig = Field(default_factory=ExportQueueConfig)
 
 
 class SourceConfig(BaseModel):
@@ -98,6 +108,7 @@ class CameraConfig(BaseModel):
     tof_storage_mode: Literal["lossless", "compressed"] = "lossless"
     reconnect_enabled: bool = True
     reconnect_interval_sec: int = 15
+    frame_stall_sec: int = 30
     defaults: CameraDefaultsConfig = Field(default_factory=CameraDefaultsConfig)
 
 
@@ -132,6 +143,7 @@ class ReplicationConfig(BaseModel):
     daily_at: str = "02:00"
     process_interval_sec: int = 60
     max_attempts: int = 5
+    max_parallel: int = 2
     delete_local_after_replicated: bool = False
     targets: ReplicationTargetsConfig = Field(default_factory=ReplicationTargetsConfig)
 
@@ -142,6 +154,15 @@ class CardmedConfig(BaseModel):
         default_factory=lambda: ["image/jpeg", "image/png", "image/webp"]
     )
     forward_to_backend: bool = True
+    # CardMed API externa (docs/nilo-cardmed-integration.md)
+    platform_enabled: bool = True
+    api_base: str = ""
+    login_username: str = ""
+    login_password: str = ""
+    binding_filename: str = "cardmed-binding.json"
+    binding_path: str = ""
+    request_timeout_sec: int = 60
+    track_adoption: bool = True
 
 
 class BluetoothConfig(BaseModel):

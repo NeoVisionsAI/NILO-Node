@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from pathlib import Path
 
 from nilo_node.camera.device_connect import should_use_depthai_hardware
@@ -514,9 +515,23 @@ class CameraManager:
                 await asyncio.sleep(interval)
                 if self._state != CameraConnectionState.CONNECTED:
                     continue
-                if self._pipeline.is_alive():
+                stall_sec = max(10, int(self._camera_cfg.frame_stall_sec))
+                alive = self._pipeline.is_alive()
+                last_frame = getattr(self._pipeline, "last_frame_timestamp", 0.0)
+                frame_stale = (
+                    last_frame > 0
+                    and (time.time() - last_frame) > stall_sec
+                    and bool(self._sessions)
+                )
+                if alive and not frame_stale:
                     continue
-                logger.warning("Camera link lost — attempting hot-plug reconnect")
+                if frame_stale:
+                    logger.warning(
+                        "Camera frame stall (>%ss) — reconnecting",
+                        stall_sec,
+                    )
+                else:
+                    logger.warning("Camera link lost — attempting hot-plug reconnect")
                 await self._reconnect()
             except asyncio.CancelledError:
                 break
@@ -524,10 +539,14 @@ class CameraManager:
                 logger.warning("Camera watchdog error: %s", exc)
 
     async def _reconnect(self) -> None:
+        resume_sessions: list[ChunkCaptureSession] = []
         async with self._lock:
             device_id = self._connected_device_id
             if device_id is None:
                 return
+            resume_sessions = [
+                s for s in self._sessions.values() if s.running
+            ]
             try:
                 await self._pipeline.stop()
             except Exception:
@@ -536,6 +555,7 @@ class CameraManager:
                 devices = await self.discover()
                 use_depthai = self._use_depthai(devices)
                 self._pipeline = self._build_pipeline_for_connect(use_depthai)
+                self._apply_loaded_pose_runtime()
                 await self._pipeline.start(device_id)
                 self._state = CameraConnectionState.CONNECTED
                 self._last_error = None
@@ -544,3 +564,27 @@ class CameraManager:
                 self._state = CameraConnectionState.ERROR
                 self._last_error = str(exc)
                 logger.error("Camera reconnect failed: %s", exc)
+                return
+
+        for session in resume_sessions:
+            try:
+                await self._restart_chunk_session(session)
+            except Exception as exc:
+                logger.error(
+                    "Failed to resume chunk capture %s after reconnect: %s",
+                    session.chunk_id,
+                    exc,
+                )
+
+    async def _restart_chunk_session(self, session: ChunkCaptureSession) -> None:
+        session.running = False
+        if session.task is not None:
+            session.task.cancel()
+            try:
+                await session.task
+            except asyncio.CancelledError:
+                pass
+            session.task = None
+        session.running = True
+        await self._pipeline.begin_chunk(session)
+        logger.info("Resumed capture for chunk %s after camera reconnect", session.chunk_id)

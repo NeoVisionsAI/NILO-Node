@@ -54,6 +54,11 @@ monitoring:
   schedule_tick_sec: 5
   dev_campaign: null
   recover_on_startup: true
+  export_queue:
+    enabled: true
+    process_interval_sec: 5
+    max_attempts: 25
+    max_parallel: 3
 
 sources:
   rgb:
@@ -89,6 +94,7 @@ camera:
   tof_storage_mode: "lossless"  # lossless (ffv1) | compressed (x265 gray16)
   reconnect_enabled: true
   reconnect_interval_sec: 15
+  frame_stall_sec: 30
   defaults:
     rgb_enabled: true
     tof_enabled: true
@@ -108,6 +114,7 @@ replication:
   daily_at: "02:00"
   process_interval_sec: 60
   max_attempts: 5
+  max_parallel: 2
   delete_local_after_replicated: false
   targets:
     backend:
@@ -154,6 +161,14 @@ cardmed:
   max_upload_size_mb: 10
   allowed_mime_types: ["image/jpeg", "image/png", "image/webp"]
   forward_to_backend: true
+  platform_enabled: true
+  api_base: "${CARDMED_API_BASE}"
+  login_username: "${CARDMED_LOGIN_USER}"
+  login_password: "${CARDMED_LOGIN_PASSWORD}"
+  binding_filename: "cardmed-binding.json"
+  binding_path: ""
+  request_timeout_sec: 60
+  track_adoption: true
 
 bluetooth:
   enabled: true

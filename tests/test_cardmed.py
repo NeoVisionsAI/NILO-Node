@@ -76,7 +76,9 @@ def _build_test_app(tmp_path: Path, token: str = "test-token") -> Iterator[tuple
     replication_manager = ReplicationManager(
         config, repo, paths, backend, storage_manager, upload_queue
     )
-    cardmed = CardmedService(config, repo, "node-test", physiology_store, backend)
+    cardmed = CardmedService(
+        config, repo, "node-test", physiology_store, backend, storage_base=tmp_path
+    )
     wifi = WifiApManager(config, tmp_path, "node-test-uuid-1234")
 
     app = create_app(

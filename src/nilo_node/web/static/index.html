@@ -154,6 +154,27 @@
           <p class="hint">Dispositivos CardMed que han hecho registro vía API (independiente del nombre WiFi).</p>
           <div id="cardmed-registered" class="kv"></div>
         </div>
+        <div class="card">
+          <h3>API CardMed (monitor / QR)</h3>
+          <p class="hint">Enlaza el nodo escaneando un QR <code>cardmed:</code> o <code>cardmed:dev:</code>. Ver <code>docs/nilo-cardmed-integration.md</code>.</p>
+          <div id="cardmed-platform-status" class="kv"></div>
+          <form id="cardmed-bind-form" class="form inline-form">
+            <label class="full-width">Texto QR (o pega payload escaneado)
+              <input type="text" id="cardmed-qr-input" name="qr_text" placeholder="cardmed:dev:…" autocomplete="off" />
+            </label>
+            <button type="submit" class="btn primary">Guardar binding</button>
+            <button type="button" id="cardmed-health-check" class="btn secondary">Comprobar /health</button>
+            <button type="button" id="cardmed-clear-binding" class="btn ghost">Borrar binding</button>
+          </form>
+          <p id="cardmed-platform-msg" class="hint hidden"></p>
+          <form id="cardmed-process-form" class="form inline-form">
+            <label>Probar captura (imagen monitor)
+              <input type="file" id="cardmed-process-file" accept="image/jpeg,image/png,image/webp" />
+            </label>
+            <button type="submit" class="btn secondary">POST /cardmed/process</button>
+          </form>
+          <pre id="cardmed-process-result" class="export-probe-detail hidden"></pre>
+        </div>
       </section>
 
       <section id="tab-camera" class="page hidden">
@@ -725,6 +746,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=18"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>

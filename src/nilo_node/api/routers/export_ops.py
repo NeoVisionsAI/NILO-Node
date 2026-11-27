@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from nilo_node.api.deps import require_auth
 from nilo_node.config.models import AppConfig
 from nilo_node.ingestion.export_orchestrator import ExportOrchestrator
+from nilo_node.ingestion.export_queue import ExportQueueService
 
 
 class ExportProbeRequest(BaseModel):
@@ -19,13 +20,17 @@ class ExportProbeRequest(BaseModel):
 def create_export_router(
     config: AppConfig,
     orchestrator: ExportOrchestrator,
+    export_queue: ExportQueueService | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1/export", tags=["export"])
     auth = Depends(require_auth(config))
 
     @router.get("/capabilities", dependencies=[auth])
     async def capabilities() -> dict[str, Any]:
-        return orchestrator.capabilities()
+        caps = orchestrator.capabilities()
+        if export_queue is not None:
+            caps["export_queue"] = export_queue.stats()
+        return caps
 
     @router.post("/verify", dependencies=[auth])
     async def verify() -> dict[str, Any]:

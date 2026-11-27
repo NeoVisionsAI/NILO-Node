@@ -94,61 +94,67 @@ class ReplicationManager:
             self._repo.insert_replication_job(job_id, chunk.chunk_id, target.target_id)
 
         if self._config.replication.mode == "realtime":
-            await self.process_pending()
+            self.schedule_process()
+
+    def schedule_process(self) -> None:
+        asyncio.create_task(self.process_pending())
 
     async def process_pending(self) -> int:
         if not self._targets:
             return 0
 
         jobs = self._repo.fetch_pending_replication_jobs()
-        processed = 0
+        if not jobs:
+            return 0
         target_map = {t.target_id: t for t in self._targets}
+        max_attempts = self._config.replication.max_attempts
+        parallel = max(1, getattr(self._config.replication, "max_parallel", 2))
+        sem = asyncio.Semaphore(parallel)
 
-        for job in jobs:
-            if job["attempts"] >= self._config.replication.max_attempts:
-                continue
-
+        async def run_job(job: dict) -> bool:
+            if job["attempts"] >= max_attempts:
+                return False
             chunk = self._repo.get_chunk(job["chunk_id"])
             if chunk is None:
                 self._repo.update_replication_job(
                     job["job_id"], "failed", last_error="chunk not found", increment_attempts=True
                 )
-                continue
-
+                return False
             target = target_map.get(job["target_id"])
             if target is None:
-                continue
+                return False
+            async with sem:
+                self._repo.update_replication_job(job["job_id"], "in_progress")
+                try:
+                    await target.replicate(chunk, Path(chunk.path))
+                    now = datetime.now(timezone.utc).isoformat()
+                    self._repo.update_replication_job(job["job_id"], "complete")
+                    self._repo.upsert_chunk_replication(
+                        chunk.chunk_id, target.target_id, "complete", now
+                    )
+                    if self._config.replication.delete_local_after_replicated:
+                        if self._repo.chunk_fully_replicated(
+                            chunk.chunk_id, self.enabled_target_ids
+                        ):
+                            self._storage.delete_chunk(chunk.chunk_id)
+                    return True
+                except Exception as exc:
+                    logger.warning(
+                        "Replication failed chunk=%s target=%s: %s",
+                        chunk.chunk_id,
+                        job["target_id"],
+                        exc,
+                    )
+                    self._repo.update_replication_job(
+                        job["job_id"],
+                        "failed",
+                        last_error=str(exc),
+                        increment_attempts=True,
+                    )
+                    return False
 
-            self._repo.update_replication_job(job["job_id"], "in_progress")
-            try:
-                await target.replicate(chunk, Path(chunk.path))
-                now = datetime.now(timezone.utc).isoformat()
-                self._repo.update_replication_job(job["job_id"], "complete")
-                self._repo.upsert_chunk_replication(
-                    chunk.chunk_id, target.target_id, "complete", now
-                )
-                processed += 1
-
-                if self._config.replication.delete_local_after_replicated:
-                    if self._repo.chunk_fully_replicated(
-                        chunk.chunk_id, self.enabled_target_ids
-                    ):
-                        self._storage.delete_chunk(chunk.chunk_id)
-            except Exception as exc:
-                logger.warning(
-                    "Replication failed chunk=%s target=%s: %s",
-                    chunk.chunk_id,
-                    job["target_id"],
-                    exc,
-                )
-                self._repo.update_replication_job(
-                    job["job_id"],
-                    "failed",
-                    last_error=str(exc),
-                    increment_attempts=True,
-                )
-
-        return processed
+        results = await asyncio.gather(*(run_job(j) for j in jobs))
+        return sum(1 for r in results if r)
 
     async def _loop(self) -> None:
         interval = self._config.replication.process_interval_sec

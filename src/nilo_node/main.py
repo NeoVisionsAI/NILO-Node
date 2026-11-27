@@ -196,8 +196,22 @@ async def run_async(config_path: str | None = None) -> None:
     upload_queue = UploadQueueService(config, repo)
 
     cardmed_service = CardmedService(
-        config, repo, node_id, physiology_store, backend
+        config,
+        repo,
+        node_id,
+        physiology_store,
+        backend,
+        storage_base=storage_base,
     )
+    if cardmed_service.platform and config.cardmed.api_base.strip():
+        try:
+            health = await cardmed_service.platform.check_health()
+            if health.get("ok"):
+                logger.info("CardMed API health OK: %s", health.get("health"))
+            else:
+                logger.warning("CardMed API health check failed: %s", health.get("error"))
+        except Exception as exc:
+            logger.warning("CardMed startup health: %s", exc)
     wifi_manager = WifiApManager(config, storage_base, node_id)
 
     settings_applier = SettingsApplier(
@@ -252,15 +266,14 @@ async def run_async(config_path: str | None = None) -> None:
     export_orchestrator = ExportOrchestrator(
         config, node_id, settings_store, paths, ingestion_client
     )
+    from nilo_node.ingestion.export_queue import ExportQueueService
+
+    export_queue = ExportQueueService(config, repo, export_orchestrator)
 
     async def on_chunk_finalized(chunk: ChunkRecord) -> None:
         await replication_manager.on_chunk_finalized(chunk)
-        chunk_path = Path(chunk.path)
-        if chunk_path.is_dir():
-            try:
-                await export_orchestrator.on_chunk_finalized(chunk, chunk_path)
-            except Exception as exc:
-                logger.warning("Portal export orchestrator failed chunk=%s: %s", chunk.chunk_id, exc)
+        export_queue.enqueue_chunk(chunk)
+        export_queue.schedule_process()
 
     chunk_coordinator = ChunkCoordinator(
         repo,
@@ -293,6 +306,7 @@ async def run_async(config_path: str | None = None) -> None:
 
     replication_manager.start()
     upload_queue.start(backend)
+    export_queue.start()
     health.start()
 
     config_task = asyncio.create_task(
@@ -336,6 +350,7 @@ async def run_async(config_path: str | None = None) -> None:
         settings_applier=settings_applier,
         test_capture=test_capture,
         export_orchestrator=export_orchestrator,
+        export_queue=export_queue,
     )
     server = uvicorn.Server(
         uvicorn.Config(
@@ -355,7 +370,10 @@ async def run_async(config_path: str | None = None) -> None:
         await bluetooth_manager.stop()
         await health.stop()
         await upload_queue.stop()
+        await export_queue.stop()
         await replication_manager.stop()
+        if cardmed_service.platform is not None:
+            await cardmed_service.platform.close()
         await backend.close()
         db.close()
 

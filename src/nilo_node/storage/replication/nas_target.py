@@ -28,7 +28,7 @@ class NasMirrorTarget:
         relative = self._paths.relative_from_recordings(chunk_path)
         return self._destination_root() / relative
 
-    async def replicate(self, chunk: ChunkRecord, chunk_path: Path) -> None:
+    def replicate_sync(self, chunk: ChunkRecord, chunk_path: Path) -> None:
         mount = Path(self._cfg.mount_path)
         if not mount.exists():
             raise FileNotFoundError(f"NAS mount not available: {mount}")
@@ -55,3 +55,8 @@ class NasMirrorTarget:
             shutil.copytree(chunk_path, dest)
 
         logger.info("NAS replication complete: %s → %s", chunk.chunk_id, dest)
+
+    async def replicate(self, chunk: ChunkRecord, chunk_path: Path) -> None:
+        import asyncio
+
+        await asyncio.to_thread(self.replicate_sync, chunk, chunk_path)

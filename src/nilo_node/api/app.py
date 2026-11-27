@@ -35,6 +35,7 @@ from nilo_node.state.repository import StateRepository
 from nilo_node.storage.manager import StorageManager
 from nilo_node.storage.replication.manager import ReplicationManager
 from nilo_node.ingestion.export_orchestrator import ExportOrchestrator
+from nilo_node.ingestion.export_queue import ExportQueueService
 from nilo_node.test_capture.manager import TestCaptureManager
 
 _SETUP_STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
@@ -59,6 +60,7 @@ def create_app(
     settings_applier: SettingsApplier | None = None,
     test_capture: TestCaptureManager | None = None,
     export_orchestrator: ExportOrchestrator | None = None,
+    export_queue: ExportQueueService | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NILO-Node Local API", version=__version__)
 
@@ -125,7 +127,7 @@ def create_app(
     if test_capture is not None:
         app.include_router(create_test_capture_router(config, node_id, test_capture))
     if export_orchestrator is not None:
-        app.include_router(create_export_router(config, export_orchestrator))
+        app.include_router(create_export_router(config, export_orchestrator, export_queue))
 
     if config.local_api.setup_enabled and _SETUP_STATIC.is_dir():
         app.mount("/setup", StaticFiles(directory=str(_SETUP_STATIC), html=True), name="setup")

@@ -38,6 +38,7 @@ class CardmedStatusResponse(BaseModel):
     node_id: str
     registered_count: int
     devices: list[CardmedDeviceStatus] = Field(default_factory=list)
+    platform: dict[str, Any] | None = None
 
 
 class PhotoIngestResult(BaseModel):

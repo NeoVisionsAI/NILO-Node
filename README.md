@@ -105,6 +105,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/cardmed/stat
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/devices
 ```
 
+**CardMed API externa (QR + OCR monitor):** ver [docs/nilo-cardmed-integration.md](docs/nilo-cardmed-integration.md). Endpoints: `/api/v1/cardmed/platform/bind`, `/platform/process`, `/platform/health`, `/platform/status`.
+
 SSID when WiFi AP is enabled: `nilo-node-{first-8-hex-of-node-uuid}` (see `/api/v1/node/info` → `wifi.ssid`).
 
 ### Phase 3b note (pose engine)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
@@ -461,6 +462,94 @@ class StateRepository:
                 (status, last_error, now, status, now, job_id),
             )
         conn.commit()
+
+    def insert_export_job(
+        self,
+        chunk_id: str,
+        destination: str,
+        *,
+        status: str = "pending",
+    ) -> str | None:
+        from ulid import ULID
+
+        job_id = str(ULID())
+        now = _utc_now_iso()
+        conn = self._db.connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO export_jobs (
+                    job_id, chunk_id, destination, status, attempts,
+                    last_error, created_at, updated_at, completed_at
+                ) VALUES (?, ?, ?, ?, 0, NULL, ?, ?, NULL)
+                """,
+                (job_id, chunk_id, destination, status, now, now),
+            )
+            conn.commit()
+            return job_id
+        except sqlite3.IntegrityError:
+            return None
+
+    def fetch_pending_export_jobs(self, limit: int = 50) -> list[dict[str, Any]]:
+        conn = self._db.connect()
+        rows = conn.execute(
+            """
+            SELECT * FROM export_jobs
+            WHERE status IN ('pending', 'failed')
+            ORDER BY created_at ASC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def update_export_job(
+        self,
+        job_id: str,
+        status: str,
+        *,
+        last_error: str | None = None,
+        increment_attempts: bool = False,
+    ) -> None:
+        now = _utc_now_iso()
+        conn = self._db.connect()
+        if increment_attempts:
+            conn.execute(
+                """
+                UPDATE export_jobs
+                SET status = ?, last_error = ?, updated_at = ?,
+                    attempts = attempts + 1,
+                    completed_at = CASE WHEN ? = 'complete' THEN ? ELSE completed_at END
+                WHERE job_id = ?
+                """,
+                (status, last_error, now, status, now, job_id),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE export_jobs
+                SET status = ?, last_error = ?, updated_at = ?,
+                    completed_at = CASE WHEN ? = 'complete' THEN ? ELSE completed_at END
+                WHERE job_id = ?
+                """,
+                (status, last_error, now, status, now, job_id),
+            )
+        conn.commit()
+
+    def export_queue_stats(self) -> dict[str, int]:
+        conn = self._db.connect()
+        rows = conn.execute(
+            """
+            SELECT status, COUNT(*) AS count FROM export_jobs GROUP BY status
+            """
+        ).fetchall()
+        stats = {"pending": 0, "in_progress": 0, "complete": 0, "failed": 0}
+        for row in rows:
+            key = row["status"]
+            if key in stats:
+                stats[key] = row["count"]
+        stats["total"] = sum(stats.values())
+        return stats
 
     def upload_queue_stats(self) -> dict[str, int]:
         conn = self._db.connect()

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from nilo_node.backend.client import BackendClient
+from nilo_node.cardmed.platform_service import CardmedPlatformService
 from nilo_node.cardmed.models import (
     CardmedAssignment,
     CardmedRegisterRequest,
@@ -31,12 +33,31 @@ class CardmedService:
         node_id: str,
         physiology_store: PhysiologyStore,
         backend: BackendClient,
+        *,
+        platform: CardmedPlatformService | None = None,
+        storage_base: Path | None = None,
     ) -> None:
         self._config = config
         self._repo = repo
         self._node_id = node_id
         self._store = physiology_store
         self._backend = backend
+        if platform is not None:
+            self._platform = platform
+        elif storage_base is not None and config.cardmed.platform_enabled:
+            self._platform = CardmedPlatformService(
+                config.cardmed,
+                storage_base,
+                node_id,
+                physiology_store=physiology_store,
+                backend=backend,
+            )
+        else:
+            self._platform = None
+
+    @property
+    def platform(self) -> CardmedPlatformService | None:
+        return self._platform
 
     def register(self, request: CardmedRegisterRequest) -> CardmedAssignment:
         now = datetime.now(timezone.utc)
@@ -137,8 +158,10 @@ class CardmedService:
                     online=last_seen >= online_cutoff,
                 )
             )
+        platform_status = self._platform.platform_status() if self._platform else None
         return CardmedStatusResponse(
             node_id=self._node_id,
             registered_count=len(devices),
             devices=devices,
+            platform=platform_status,
         )

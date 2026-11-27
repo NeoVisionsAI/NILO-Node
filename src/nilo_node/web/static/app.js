@@ -1962,6 +1962,24 @@ function renderWifiClientList(listEl, emptyEl, clients) {
   }
 }
 
+function renderCardmedPlatformStatus(platform) {
+  const el = $("cardmed-platform-status");
+  if (!el) return;
+  if (!platform) {
+    el.innerHTML = "<div><span>Plataforma</span><span>No configurada</span></div>";
+    return;
+  }
+  const b = platform.binding;
+  const rows = [
+    ["API", platform.api_base || "—"],
+    ["Listo para capturar", platform.ready_to_capture ? "Sí" : "No — escanea QR"],
+    ["Binding", b ? `${b.config_snapshot?.brand || "?"} ${b.config_snapshot?.model || ""}`.trim() : "Sin binding"],
+    ["Dispositivo QR", b?.device_number != null ? `#${b.device_number}` : "—"],
+    ["public_id", b?.public_id || "—"],
+  ];
+  el.innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><span>${btEscape(String(v))}</span></div>`).join("");
+}
+
 async function loadCardmedTab(options = {}) {
   const [wifiClients, registered] = await Promise.all([
     api("/api/v1/wifi/ap-clients", options),
@@ -1983,7 +2001,74 @@ async function loadCardmedTab(options = {}) {
         .join("");
     }
   }
+  renderCardmedPlatformStatus(registered.platform);
 }
+
+$("cardmed-bind-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const qr = $("cardmed-qr-input")?.value?.trim();
+  if (!qr) return showToast("Pega el contenido del QR", "error");
+  const msg = $("cardmed-platform-msg");
+  try {
+    const r = await api("/api/v1/cardmed/platform/bind", {
+      method: "POST",
+      body: JSON.stringify({ qr_text: qr }),
+    });
+    if (msg) {
+      msg.textContent = r.binding?.config_snapshot?.customname || "Binding guardado";
+      msg.classList.remove("hidden");
+    }
+    showToast("CardMed configurado", "ok");
+    await loadCardmedTab({ silent: true });
+  } catch (err) {
+    showToast(err.message || "Error en binding", "error");
+  }
+});
+
+$("cardmed-health-check")?.addEventListener("click", async () => {
+  try {
+    const r = await api("/api/v1/cardmed/platform/health");
+    showToast(r.ok ? "CardMed /health OK" : r.error || "Fallo", r.ok ? "ok" : "error");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("cardmed-clear-binding")?.addEventListener("click", async () => {
+  try {
+    await api("/api/v1/cardmed/platform/binding", { method: "DELETE" });
+    showToast("Binding eliminado", "ok");
+    await loadCardmedTab({ silent: true });
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("cardmed-process-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("cardmed-process-file");
+  const file = input?.files?.[0];
+  if (!file) return showToast("Selecciona una imagen", "error");
+  const form = new FormData();
+  form.append("file", file);
+  try {
+    const res = await fetch("/api/v1/cardmed/platform/process", {
+      method: "POST",
+      headers: authHeaders(),
+      body: form,
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.detail || res.statusText);
+    const pre = $("cardmed-process-result");
+    if (pre) {
+      pre.textContent = JSON.stringify(body, null, 2);
+      pre.classList.remove("hidden");
+    }
+    showToast("Procesado correctamente", "ok");
+  } catch (err) {
+    showToast(err.message || "Error process", "error");
+  }
+});
 
 const TEST_KIND_ICON = {
   camera: "▣",

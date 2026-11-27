@@ -6,7 +6,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 MIGRATIONS: list[str] = [
     """
@@ -169,6 +169,23 @@ MIGRATIONS: list[str] = [
         payload TEXT NOT NULL DEFAULT '{}',
         updated_at TEXT NOT NULL
     );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS export_jobs (
+        job_id TEXT PRIMARY KEY,
+        chunk_id TEXT NOT NULL,
+        destination TEXT NOT NULL,
+        status TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT,
+        UNIQUE(chunk_id, destination)
+    );
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_export_jobs_status ON export_jobs(status);
     """,
 ]
 

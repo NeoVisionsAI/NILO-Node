@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import shutil
@@ -81,6 +82,7 @@ class ExportOrchestrator:
             },
             "active_destinations": sorted(self.destinations_from_settings()),
             "ethernet_export": "stub — selección guardada; transferencia directa pendiente",
+            "export_async": "Los chunks encolan volcado NAS/backend — no bloquean captura",
         }
 
     async def verify_destinations(self) -> dict[str, Any]:
@@ -113,38 +115,52 @@ class ExportOrchestrator:
         return report
 
     async def on_chunk_finalized(self, chunk: ChunkRecord, chunk_path: Path) -> None:
+        """Legacy synchronous path — prefer ExportQueueService.enqueue_chunk."""
         dests = self.destinations_from_settings()
         if not dests:
             return
-
+        tasks = []
         if "nas" in dests:
-            await self._mirror_to_nas(chunk, chunk_path)
-
+            tasks.append(self.execute_destination("nas", chunk, chunk_path))
         if "backend" in dests:
-            await self._push_to_backend(chunk, chunk_path)
-
+            tasks.append(self.execute_destination("backend", chunk, chunk_path))
+        if tasks:
+            await asyncio.gather(*tasks)
         if "ethernet" in dests:
             logger.info(
                 "Ethernet export selected for chunk %s — stub (config guardada en portal)",
                 chunk.chunk_id,
             )
 
+    async def execute_destination(
+        self,
+        destination: str,
+        chunk: ChunkRecord,
+        chunk_path: Path,
+    ) -> None:
+        if destination == "nas":
+            await self._mirror_to_nas(chunk, chunk_path)
+        elif destination == "backend":
+            await self._push_to_backend(chunk, chunk_path)
+        else:
+            raise ValueError(f"Unknown export destination: {destination}")
+
     async def _mirror_to_nas(self, chunk: ChunkRecord, chunk_path: Path) -> None:
+        import asyncio
+
         nas_cfg = self._config.replication.targets.nas
         target = NasMirrorTarget(nas_cfg, self._paths)
         try:
-            await target.replicate(chunk, chunk_path)
+            await asyncio.to_thread(target.replicate_sync, chunk, chunk_path)
         except Exception as exc:
             logger.warning("NAS export failed chunk=%s: %s", chunk.chunk_id, exc)
             raise
 
     async def _push_to_backend(self, chunk: ChunkRecord, chunk_path: Path) -> None:
         if not self._ingestion.configured():
-            logger.info(
-                "Backend export skipped chunk=%s (ingestion disabled — enable backend.ingestion when API is live)",
-                chunk.chunk_id,
+            raise RuntimeError(
+                "backend.ingestion disabled — datos en disco local; activar ingestión cuando el API esté listo"
             )
-            return
         try:
             await sync_chunk_to_backend_ingestion(self._ingestion, chunk, chunk_path)
         except Exception as exc:
@@ -390,3 +406,5 @@ class ExportOrchestrator:
 def meta_ts(session_dir: Path, key: str) -> str:
     summary = json.loads((session_dir / "session_summary.json").read_text(encoding="utf-8"))
     return str(summary.get(key) or "")
+
+

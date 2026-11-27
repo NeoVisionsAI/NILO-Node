@@ -134,6 +134,11 @@ class DepthAiCapturePipeline(CapturePipeline):
         self._session: Any = None
         self._pose_engine: Any = None
         self._use_synthetic = False
+        self._last_frame_timestamp: float = 0.0
+
+    @property
+    def last_frame_timestamp(self) -> float:
+        return self._last_frame_timestamp
 
     def _runtime_state(self):
         return getattr(self, "_pose_runtime_state", None)
@@ -273,6 +278,9 @@ class DepthAiCapturePipeline(CapturePipeline):
 
             if depth_frame is None and session.flags.tof:
                 depth_frame = np.zeros((h, w), dtype=np.uint16)
+
+            if rgb_frame is not None:
+                self._last_frame_timestamp = ts
 
             if session.flags.rgb and now >= next_rgb and "rgb" in session.writers and rgb_frame is not None:
                 session.writers["rgb"].write_frame(ts, rgb_frame)

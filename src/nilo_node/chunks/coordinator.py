@@ -21,6 +21,38 @@ logger = logging.getLogger(__name__)
 OnChunkFinalized = Callable[[ChunkRecord], Awaitable[None]]
 
 
+def _fsync_path(path: Path) -> None:
+    try:
+        import os
+
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        parent = path.parent
+        if parent != path:
+            dfd = os.open(parent, os.O_DIRECTORY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+    except OSError as exc:
+        logger.debug("fsync skipped for %s: %s", path, exc)
+
+
+def _write_chunk_atomically(path: Path, content: str) -> None:
+    import os
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    with tmp.open("rb") as fh:
+        os.fsync(fh.fileno())
+    tmp.replace(path)
+    _fsync_path(path)
+
+
 def _align_chunk_start(now: datetime, duration_sec: int) -> datetime:
     epoch = int(now.timestamp())
     aligned = epoch - (epoch % duration_sec)
@@ -166,8 +198,10 @@ class ChunkCoordinator:
         )
 
         manifest_path = self._current_chunk_path / "manifest.json"
-        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        (self._current_chunk_path / ".complete").touch()
+        _write_chunk_atomically(manifest_path, json.dumps(manifest, indent=2))
+        complete_marker = self._current_chunk_path / ".complete"
+        complete_marker.touch()
+        _fsync_path(complete_marker)
 
         byte_size = sum(
             f.stat().st_size for f in self._current_chunk_path.rglob("*") if f.is_file()
