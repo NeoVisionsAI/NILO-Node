@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 # --- Base: common OS deps ---------------------------------------------------
 FROM python:3.11-slim-bookworm AS base
 

@@ -1,0 +1,85 @@
+# Perfil para probar el portal /setup/ en tu PC (sin Docker, sin OAK).
+# Uso: scripts/run-local-portal.sh
+
+node:
+  id: ""
+  name: "nilo-node-local"
+
+backend:
+  enabled: false
+
+monitoring:
+  offline_grace_sec: 3600
+  default_chunk_duration_sec: 60
+  schedule_tick_sec: 5
+  dev_campaign:
+    campaign_id: "local-dev"
+    campaign_name: "local_capture"
+    subject_user_id: null
+    status: "active"
+    chunk_duration_sec: 60
+    timezone: "UTC"
+    schedule:
+      mode: "always"
+    sources:
+      rgb: { enabled: true }
+      tof: { enabled: true }
+      pose: { enabled: true }
+      audio: { enabled: true }
+      physiology: { enabled: true }
+
+sources:
+  rgb:
+    enabled: true
+    plugin: "nilo_node.sources.rgb.source.RgbSource"
+  tof:
+    enabled: true
+    plugin: "nilo_node.sources.tof.source.ToFSource"
+  pose:
+    enabled: true
+    plugin: "nilo_node.sources.pose.source.PoseSource"
+  audio:
+    enabled: true
+    plugin: "nilo_node.sources.audio.source.AudioSource"
+  physiology:
+    enabled: true
+    plugin: "nilo_node.sources.physiology.source.PhysiologySource"
+
+camera:
+  enabled: true
+  auto_connect: true
+  mock_when_unavailable: true
+
+storage:
+  base_path: "var/nilo-data"
+  max_usage_percent: 85
+  retention_days: 30
+
+wifi:
+  enabled: false
+  hardware_ap: false
+  mock_when_unavailable: true
+
+mqtt:
+  enabled: false
+  mock_when_unavailable: true
+
+bluetooth:
+  enabled: true
+  mock_when_unavailable: true
+
+cardmed:
+  forward_to_backend: false
+  platform_enabled: true
+
+local_api:
+  host: "127.0.0.1"
+  port: 8080
+  auth_token: "${NILO_LOCAL_API_TOKEN}"
+  setup_enabled: true
+  setup_username: "${NILO_SETUP_USERNAME}"
+  setup_password: "${NILO_SETUP_PASSWORD}"
+
+logging:
+  level: "INFO"
+  format: "text"
