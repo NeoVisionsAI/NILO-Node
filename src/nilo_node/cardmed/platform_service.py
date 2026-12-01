@@ -97,6 +97,47 @@ class CardmedPlatformService:
         cleared = self._bindings.clear()
         return {"ok": True, "cleared": cleared}
 
+    async def bind_manual(
+        self,
+        *,
+        public_id: str,
+        device_number: int,
+        device_token: str,
+    ) -> dict[str, Any]:
+        if not self._client.configured():
+            raise CardmedApiError("CARDMED_API_BASE no configurado en el nodo")
+        pid = public_id.strip()
+        if not pid:
+            raise ValueError("Identificador de configuración vacío")
+        if device_number < 0:
+            raise ValueError("Número de dispositivo inválido")
+        token = device_token.strip()
+        if not token:
+            raise ValueError("Token del dispositivo vacío")
+        snapshot: dict[str, Any] = {}
+        config_id = pid
+        try:
+            remote = await self._client.get_public_configuration(pid)
+            config_id = str(remote.get("_id") or remote.get("config_id") or pid)
+            snapshot = {
+                k: remote.get(k)
+                for k in ("brand", "model", "customname", "public_id")
+                if remote.get(k) is not None
+            }
+        except Exception as exc:
+            logger.warning("CardMed bind_manual sin snapshot remoto: %s", exc)
+        binding = CardmedBinding(
+            api_base=self._base_for_ui(),
+            public_id=pid,
+            config_id=config_id,
+            config_snapshot=snapshot,
+            device_number=device_number,
+            device_token=token,
+            qr_kind="device",
+        )
+        self._bindings.save(binding)
+        return {"ok": True, "binding": binding.safe_dict()}
+
     async def process_capture(
         self,
         *,

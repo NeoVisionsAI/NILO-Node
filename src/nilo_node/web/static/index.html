@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=28" />
 </head>
 <body>
   <div id="api-loading-bar" class="api-loading-bar" aria-hidden="true"></div>
@@ -55,13 +55,15 @@
         <span>NILO-Node</span>
       </div>
       <nav>
-        <button data-tab="dashboard" class="nav-item active"><span class="ico">◉</span> Panel</button>
-        <button data-tab="wifi" class="nav-item"><span class="ico">⌂</span> WiFi</button>
-        <button data-tab="cardmed" class="nav-item"><span class="ico">📱</span> CardMed</button>
-        <button data-tab="camera" class="nav-item"><span class="ico">▣</span> Cámara</button>
-        <button data-tab="bluetooth" class="nav-item"><span class="ico">♫</span> Audio BT</button>
+        <button data-tab="dashboard" class="nav-item nav-resumen active"><span class="ico">◉</span> Resumen</button>
         <button data-tab="monitoring" class="nav-item"><span class="ico">◷</span> Monitorización</button>
+        <button data-tab="wifi" class="nav-item"><span class="ico">⌂</span> WiFi</button>
+        <button data-tab="btdevices" class="nav-item"><span class="ico">⎔</span> Bluetooth</button>
+        <button data-tab="cardmed" class="nav-item"><span class="ico">📱</span> CardMed</button>
+        <button data-tab="camera" class="nav-item"><span class="ico">▣</span> Camera AI</button>
+        <button data-tab="bluetooth" class="nav-item"><span class="ico">♫</span> Audio BT</button>
         <button data-tab="mqtt" class="nav-item"><span class="ico">⇄</span> MQTT</button>
+        <button data-tab="access" class="nav-item"><span class="ico">⌁</span> Puertos y acceso</button>
         <button data-tab="test" class="nav-item"><span class="ico">⏱</span> Test</button>
       </nav>
       <div class="sidebar-foot">
@@ -74,8 +76,8 @@
         <div class="page-heading">
           <span id="page-icon" class="page-icon" aria-hidden="true">◉</span>
           <div>
-            <h2 id="page-title">Panel</h2>
-            <p id="page-subtitle" class="page-subtitle">Estado general del nodo</p>
+            <h2 id="page-title">Resumen</h2>
+            <p id="page-subtitle" class="page-subtitle">Estado rápido del nodo</p>
           </div>
         </div>
         <div class="topbar-actions">
@@ -108,7 +110,7 @@
         </div>
         <div id="dashboard-cards" class="grid stats"></div>
         <div class="row dash-actions">
-          <button class="btn secondary" id="dash-refresh">Actualizar panel</button>
+          <button class="btn secondary" id="dash-refresh">Actualizar resumen</button>
         </div>
       </section>
 
@@ -131,51 +133,182 @@
         </div>
       </section>
 
-      <section id="tab-cardmed" class="page hidden">
-        <div class="grid two">
-          <div class="card">
-            <div class="card-head-row">
-              <h3>CardMed</h3>
-              <button type="button" id="cardmed-refresh" class="btn secondary sm">Actualizar</button>
+      <section id="tab-btdevices" class="page hidden">
+        <div class="portal-stack">
+          <article class="portal-zone card">
+            <header class="portal-zone-head">
+              <span class="portal-zone-icon" aria-hidden="true">⎔</span>
+              <div>
+                <h3>Adaptador Bluetooth</h3>
+                <p class="hint zone-lead">Diagnóstico del adaptador: MAC, encendido y dispositivos cercanos. El emparejamiento se hace en CardMed (dispositivo) o Audio BT (micrófonos).</p>
+              </div>
+            </header>
+            <div id="btdev-adapter-status" class="kv btdev-kv"></div>
+            <div class="row btdev-power-row">
+              <button type="button" id="btdev-power-on" class="btn primary">Encender Bluetooth</button>
+              <button type="button" id="btdev-power-off" class="btn secondary">Apagar</button>
+              <button type="button" id="btdev-refresh" class="btn ghost">Actualizar estado</button>
             </div>
-            <p class="hint">Dispositivos conectados al WiFi del nodo cuyo nombre contiene «cardmed».</p>
-            <ul id="cardmed-list" class="device-list"></ul>
-            <p id="cardmed-empty" class="hint hidden">Ningún dispositivo CardMed en la red AP.</p>
-          </div>
-          <div class="card">
-            <h3>Otros dispositivos</h3>
-            <p class="hint">Resto de clientes DHCP / vecinos en la red <code>nilo-node-*</code>.</p>
-            <ul id="cardmed-other-list" class="device-list"></ul>
-            <p id="cardmed-other-empty" class="hint hidden">No hay otros dispositivos detectados.</p>
-          </div>
-        </div>
-        <div class="card">
-          <h3>Registrados en NILO-Node</h3>
-          <p class="hint">Dispositivos CardMed que han hecho registro vía API (independiente del nombre WiFi).</p>
-          <div id="cardmed-registered" class="kv"></div>
-        </div>
-        <div class="card">
-          <h3>API CardMed (monitor / QR)</h3>
-          <p class="hint">Enlaza el nodo escaneando un QR <code>cardmed:</code> o <code>cardmed:dev:</code>. Ver <code>docs/nilo-cardmed-integration.md</code>.</p>
-          <div id="cardmed-platform-status" class="kv"></div>
-          <form id="cardmed-bind-form" class="form inline-form">
-            <label class="full-width">Texto QR (o pega payload escaneado)
-              <input type="text" id="cardmed-qr-input" name="qr_text" placeholder="cardmed:dev:…" autocomplete="off" />
-            </label>
-            <button type="submit" class="btn primary">Guardar binding</button>
-            <button type="button" id="cardmed-health-check" class="btn secondary">Comprobar /health</button>
-            <button type="button" id="cardmed-clear-binding" class="btn ghost">Borrar binding</button>
-          </form>
-          <p id="cardmed-platform-msg" class="hint hidden"></p>
-          <form id="cardmed-process-form" class="form inline-form">
-            <label>Probar captura (imagen monitor)
-              <input type="file" id="cardmed-process-file" accept="image/jpeg,image/png,image/webp" />
-            </label>
-            <button type="submit" class="btn secondary">POST /cardmed/process</button>
-          </form>
-          <pre id="cardmed-process-result" class="export-probe-detail hidden"></pre>
+          </article>
+          <article class="portal-zone card">
+            <header class="portal-zone-head compact">
+              <h3>Dispositivos en alcance (solo lectura)</h3>
+              <p class="hint zone-lead">Comprueba que el escaneo funciona. No se empareja desde aquí.</p>
+            </header>
+            <button id="btdev-discover" class="btn primary">Escanear dispositivos</button>
+            <div id="btdev-scan-progress" class="progress-wrap hidden">
+              <div class="progress-label">Escaneando…</div>
+              <div class="progress-bar indeterminate"><span></span></div>
+            </div>
+            <ul id="btdev-discovered-list" class="device-list device-list-spacious"></ul>
+          </article>
         </div>
       </section>
+
+      <section id="tab-cardmed" class="page hidden">
+        <div class="cardmed-intro card card-inset">
+          <p class="hint zone-lead">Tres piezas: <strong>dispositivo CardMed</strong> (Bluetooth → fotos al nodo), <strong>NILO-Node</strong> (este portal) y <strong>backend CardMed</strong> (OCR y credenciales).</p>
+          <button type="button" id="cardmed-refresh" class="btn secondary sm">Actualizar CardMed</button>
+        </div>
+        <div class="subtabs" id="cardmed-subtabs">
+          <button type="button" class="subtab active" data-subtab="cardmed-panel-device">Dispositivo BT</button>
+          <button type="button" class="subtab" data-subtab="cardmed-panel-backend">Backend CardMed</button>
+        </div>
+
+        <div id="cardmed-panel-device" class="subtab-panel card card-spacious">
+          <header class="portal-zone-head">
+            <span class="portal-zone-icon" aria-hidden="true">📱</span>
+            <div>
+              <h3>Dispositivo CardMed (Bluetooth)</h3>
+              <p class="hint zone-lead">Empareja el kit; enviará capturas periódicas al nodo para reenviarlas al backend con tus credenciales.</p>
+            </div>
+          </header>
+          <div id="cardmed-device-status" class="status-banner card-inset hidden"></div>
+          <div class="row wrap-row cardmed-pair-tools">
+            <button type="button" id="cardmed-bt-discoverable-on" class="btn secondary">Visible para emparejar</button>
+            <button type="button" id="cardmed-bt-discoverable-off" class="btn ghost">Ocultar nodo</button>
+            <button type="button" id="cardmed-bt-scan" class="btn primary">Buscar dispositivos</button>
+          </div>
+          <div id="cardmed-bt-scan-progress" class="progress-wrap hidden">
+            <div class="progress-label">Buscando…</div>
+            <div class="progress-bar indeterminate"><span></span></div>
+          </div>
+          <div class="grid two cardmed-device-columns">
+            <article class="card-inset cardmed-device-col">
+              <h4>Detectados en escaneo</h4>
+              <ul id="cardmed-bt-discover-list" class="device-list device-list-spacious"></ul>
+              <div id="cardmed-bt-discover-actions" class="row hidden">
+                <button type="button" id="cardmed-bt-connect" class="btn primary">Emparejar selección</button>
+              </div>
+            </article>
+            <article class="card-inset cardmed-device-col">
+              <h4>Emparejados / conectados</h4>
+              <ul id="cardmed-bt-list" class="device-list device-list-spacious"></ul>
+              <p id="cardmed-bt-empty" class="hint hidden">Ningún CardMed emparejado.</p>
+              <div class="row wrap-row">
+                <button type="button" id="cardmed-bt-check" class="btn secondary">Estado</button>
+                <button type="button" id="cardmed-bt-disconnect" class="btn ghost">Desconectar</button>
+                <button type="button" id="cardmed-bt-unpair" class="btn ghost">Desvincular</button>
+              </div>
+            </article>
+          </div>
+          <div id="cardmed-bt-connect-progress" class="progress-wrap hidden">
+            <div class="progress-label">Emparejando…</div>
+            <div class="progress-bar indeterminate"><span></span></div>
+          </div>
+          <div id="cardmed-registered" class="kv card-inset subtle-kv hidden"></div>
+        </div>
+
+        <div id="cardmed-panel-backend" class="subtab-panel card card-spacious hidden">
+          <header class="portal-zone-head">
+            <span class="portal-zone-icon muted-icon" aria-hidden="true">☁</span>
+            <div>
+              <h3>Backend CardMed (API)</h3>
+              <p class="hint zone-lead">URL del servicio, prueba JSON en <code>/health</code> y credenciales <code>número + token</code> (o QR <code>cardmed:dev:…</code>) para <code>/cardmed/process</code>.</p>
+            </div>
+          </header>
+          <form id="cardmed-api-url-form" class="form card-inset">
+            <label>URL base del backend
+              <input type="url" id="cardmed-api-base" name="api_base" placeholder="https://…/cardmed/api" autocomplete="off" />
+            </label>
+            <div class="row wrap-row">
+              <button type="submit" class="btn primary">Guardar URL</button>
+              <button type="button" id="cardmed-api-test" class="btn secondary">Probar conexión (JSON)</button>
+            </div>
+          </form>
+          <pre id="cardmed-api-test-result" class="code export-probe-detail hidden"></pre>
+          <div id="cardmed-platform-status" class="kv card-inset"></div>
+          <div class="grid two cardmed-cred-grid">
+            <form id="cardmed-manual-form" class="form card-inset">
+              <p class="portal-kicker">Credenciales (manual)</p>
+              <label>public_id
+                <input type="text" id="cardmed-public-id" name="public_id" placeholder="uuid configuración" autocomplete="off" />
+              </label>
+              <label>Número de dispositivo
+                <input type="number" id="cardmed-device-number" name="device_number" min="0" placeholder="42" />
+              </label>
+              <label>Token
+                <input type="password" id="cardmed-device-token" name="device_token" autocomplete="new-password" />
+              </label>
+              <button type="submit" class="btn primary">Guardar credenciales</button>
+            </form>
+            <form id="cardmed-bind-form" class="form card-inset">
+              <p class="portal-kicker">QR</p>
+              <label>Texto QR
+                <input type="text" id="cardmed-qr-input" name="qr_text" placeholder="cardmed:dev:public_id:42:token:ts" autocomplete="off" />
+              </label>
+              <div class="row wrap-row">
+                <button type="submit" class="btn secondary">Guardar desde texto</button>
+                <button type="button" id="cardmed-qr-open-modal" class="btn primary">Capturar QR (cámara)</button>
+              </div>
+            </form>
+          </div>
+          <div class="row wrap-row cardmed-api-actions">
+            <button type="button" id="cardmed-health-check" class="btn secondary">Comprobar binding + /health</button>
+            <button type="button" id="cardmed-clear-binding" class="btn ghost">Borrar credenciales</button>
+          </div>
+          <p id="cardmed-platform-msg" class="hint hidden"></p>
+          <details class="code-details card-inset">
+            <summary>Prueba de procesado (imagen)</summary>
+            <form id="cardmed-process-form" class="form inline-form">
+              <label>Imagen monitor
+                <input type="file" id="cardmed-process-file" accept="image/jpeg,image/png,image/webp" />
+              </label>
+              <button type="submit" class="btn secondary">POST /cardmed/process</button>
+            </form>
+            <pre id="cardmed-process-result" class="export-probe-detail hidden"></pre>
+          </details>
+        </div>
+      </section>
+
+      <div id="cardmed-qr-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cardmed-qr-modal-title">
+        <div class="modal-card cardmed-qr-modal">
+          <header class="modal-head">
+            <h3 id="cardmed-qr-modal-title">Capturar QR CardMed</h3>
+            <button type="button" id="cardmed-qr-close" class="btn ghost sm" aria-label="Cerrar">✕</button>
+          </header>
+          <p class="hint">Elige una cámara (OAK u otra). No sales de CardMed — es una vista aparte de Camera AI.</p>
+          <label class="field-select">
+            <span class="field-select-label">Cámara</span>
+            <select id="cardmed-qr-cam-select" class="select-styled"></select>
+          </label>
+          <div class="preview-wrap cardmed-qr-preview">
+            <video id="cardmed-qr-video" class="hidden" playsinline muted></video>
+            <img id="cardmed-qr-still" alt="Captura QR" class="hidden" />
+            <div id="cardmed-qr-preview-ph" class="preview-ph">Selecciona cámara y pulsa capturar</div>
+          </div>
+          <div class="row wrap-row">
+            <button type="button" id="cardmed-qr-snapshot" class="btn primary">Capturar frame</button>
+            <button type="button" id="cardmed-qr-detect" class="btn secondary" disabled>Leer QR (nodo)</button>
+            <p class="hint sm">La imagen se envía al backend NILO-Node; no hace falta BarcodeDetector en el navegador.</p>
+          </div>
+          <pre id="cardmed-qr-parsed" class="code hidden"></pre>
+          <div class="row wrap-row">
+            <button type="button" id="cardmed-qr-apply" class="btn primary" disabled>Rellenar formulario</button>
+            <button type="button" id="cardmed-qr-save-bind" class="btn secondary" disabled>Guardar binding</button>
+          </div>
+        </div>
+      </div>
 
       <section id="tab-camera" class="page hidden">
         <div class="subtabs" id="camera-subtabs">
@@ -186,12 +319,19 @@
 
         <div id="cam-panel-live" class="subtab-panel card">
           <div id="cam-banner" class="status-banner hidden"></div>
-          <div class="cam-status-panel">
+          <div class="cam-status-panel cam-status-panel-with-action">
             <div id="cam-connection-icon" class="cam-icon disconnected" aria-hidden="true">○</div>
-            <div>
+            <div class="cam-status-copy">
+              <p class="portal-kicker cam-ai-kicker">Camera AI · OAK</p>
               <div id="cam-connection-label" class="cam-icon-label">Desconectada</div>
-              <div id="cam-connection-hint" class="cam-icon-hint">Detectar → Conectar → Capturar RGB o ToF</div>
+              <div id="cam-connection-hint" class="cam-icon-hint">Actualizar comprueba con el nodo si hay OAK real</div>
+              <p id="cam-probe-message" class="hint cam-probe-message hidden"></p>
             </div>
+            <button type="button" id="cam-refresh-check" class="btn secondary cam-refresh-btn">Actualizar</button>
+          </div>
+          <div class="cam-record-toggles cam-record-toggles-top">
+            <label class="check toggle-card toggle-card-wide"><input id="cam-record-rgb" type="checkbox" /> Registrar RGB (vídeo)</label>
+            <label class="check toggle-card toggle-card-wide"><input id="cam-record-tof" type="checkbox" /> Registrar ToF (profundidad)</label>
           </div>
           <h4 class="cam-subtitle">Última captura</h4>
           <div class="preview-wrap">
@@ -204,10 +344,6 @@
             <button id="cam-snapshot-rgb" class="btn secondary">Capturar RGB</button>
             <button id="cam-snapshot-tof" class="btn secondary">Capturar ToF</button>
             <button id="cam-disconnect" class="btn ghost">Desconectar</button>
-          </div>
-          <div class="cam-record-toggles">
-            <label class="check toggle-card"><input id="cam-record-rgb" type="checkbox" /> Registrar RGB (vídeo)</label>
-            <label class="check toggle-card"><input id="cam-record-tof" type="checkbox" /> Registrar ToF (profundidad)</label>
           </div>
         </div>
 
@@ -273,7 +409,17 @@
       </section>
 
       <section id="tab-bluetooth" class="page hidden">
-        <div class="card">
+        <div class="portal-stack">
+        <div class="card card-spacious">
+          <div class="card-head-row">
+            <div>
+              <h3>Micrófonos Bluetooth</h3>
+              <p class="hint">Empareja y prueba grabación aquí.</p>
+            </div>
+            <button type="button" id="bt-audio-refresh" class="btn secondary sm">Actualizar</button>
+          </div>
+        </div>
+        <div class="card card-spacious">
           <h3>Reconexión automática</h3>
           <p class="hint">Los micrófonos que conectes se guardan y se intentará reconectarlos si están disponibles.</p>
           <form id="bt-reconnect-form" class="form inline-form">
@@ -283,8 +429,8 @@
             <button type="submit" class="btn secondary">Guardar</button>
           </form>
         </div>
-        <div class="grid two">
-          <div class="card">
+        <div class="grid two bt-audio-grid">
+          <div class="card card-spacious">
             <h3>Dispositivos detectados</h3>
             <p class="hint">Escanea y conecta — quedará guardado para reconexión automática.</p>
             <button id="bt-discover" class="btn primary">Escanear</button>
@@ -302,13 +448,13 @@
               <div class="progress-bar indeterminate"><span></span></div>
             </div>
           </div>
-          <div class="card">
-            <h3>Guardados</h3>
+          <div class="card card-spacious">
+            <h3>Micrófonos guardados</h3>
             <p class="hint">Desvincular (unpair) elimina el dispositivo de esta lista.</p>
             <ul id="bt-connected-list" class="device-list"></ul>
           </div>
         </div>
-        <div id="bt-detail-card" class="card hidden">
+        <div id="bt-detail-card" class="card card-spacious bt-mic-detail hidden">
           <h3 id="bt-detail-title">Micrófono</h3>
           <form id="bt-mic-form" class="form grid two">
             <label>Nombre personalizado
@@ -341,9 +487,35 @@
             <audio id="bt-test-player" controls></audio>
           </div>
         </div>
+        </div>
       </section>
 
       <section id="tab-monitoring" class="page hidden">
+        <div id="mon-overview" class="mon-overview card">
+          <div class="mon-overview-grid">
+            <div class="mon-illus-pill" id="mon-pill-recording" data-state="off">
+              <span class="mon-pill-icon">◷</span>
+              <span class="mon-pill-label">Grabación</span>
+              <strong id="mon-pill-recording-val">Off</strong>
+            </div>
+            <div class="mon-illus-pill" id="mon-pill-camera" data-state="off">
+              <span class="mon-pill-icon">▣</span>
+              <span class="mon-pill-label">Camera AI</span>
+              <strong id="mon-pill-camera-val">—</strong>
+            </div>
+            <div class="mon-illus-pill" id="mon-pill-audio" data-state="off">
+              <span class="mon-pill-icon">♫</span>
+              <span class="mon-pill-label">Audio BT</span>
+              <strong id="mon-pill-audio-val">0</strong>
+            </div>
+            <div class="mon-illus-pill" id="mon-pill-export" data-state="off">
+              <span class="mon-pill-icon">⇅</span>
+              <span class="mon-pill-label">Volcado</span>
+              <strong id="mon-pill-export-val">Local</strong>
+            </div>
+          </div>
+          <p class="hint mon-overview-hint">Activa la monitorización para registrar chunks y enviar datos según la configuración de volcado.</p>
+        </div>
         <div class="card mon-toggle-card">
           <div class="mon-toggle-row">
             <div class="mon-toggle-copy">
@@ -368,8 +540,9 @@
           <h3>Servidor NILO (endpoints)</h3>
           <div class="form">
             <label>Host API
-              <input id="mon-api-host" name="api_host" type="text" placeholder="nilomed.eu" value="nilomed.eu" />
+              <input id="mon-api-host" name="api_host" type="text" placeholder="https://nilomed.eu o https://nilomed.eu/health" value="nilomed.eu" />
             </label>
+            <p class="hint sm">La prueba intenta tu ruta si la incluyes, luego <code>/health</code>, <code>/api/health</code> y <code>/api/v1/health</code>.</p>
             <div class="row">
               <button type="button" id="mon-health-check" class="btn secondary">Probar conexión</button>
             </div>
@@ -428,8 +601,33 @@
         <div id="mon-panel-export" class="subtab-panel card hidden">
           <div class="export-intro">
             <h3>Volcado de datos</h3>
-            <p class="hint">Define dónde se almacena cada flujo. «Servidor NILO» usa la ingestión del backend; «NAS» copia al montaje configurado en YAML.</p>
+            <p class="hint">Define dónde se almacena cada flujo. «Servidor NILO» → backend. «NAS» → datalake HTTP (solo <strong>vídeos MP4</strong> por USB/Ethernet si está configurado abajo); el resto sigue al backend.</p>
           </div>
+          <article id="mon-datalake-panel" class="export-datalake-panel card-inset">
+            <h4>NAS datalake (ingest HTTP)</h4>
+            <p class="hint sm">API en <code>:8088</code>: <code>/v1/health</code>, <code>/v1/status</code>, <code>/v1/batches</code>. Solo volcamos <code>.mp4</code> al NAS por ahora.</p>
+            <h5 class="portal-kicker">Fase 1 — conexión</h5>
+            <div class="form datalake-form">
+              <label>URL datalake
+                <input type="url" id="datalake-url" name="url" placeholder="http://192.168.7.2:8088" autocomplete="off" />
+              </label>
+              <label>API key (ingest)
+                <input type="password" id="datalake-api-key" name="api_key" placeholder="Bearer key de la consola NAS" autocomplete="off" />
+              </label>
+              <label>site_id
+                <input type="text" id="datalake-site-id" name="site_id" placeholder="hospital-a" />
+              </label>
+              <div class="btn-row">
+                <button type="button" id="datalake-scan" class="btn secondary">Escanear NAS en red</button>
+                <button type="button" id="datalake-check" class="btn secondary">Probar conexión (fase 1)</button>
+              </div>
+            </div>
+            <pre id="datalake-check-result" class="code hidden"></pre>
+            <h5 class="portal-kicker">Fase 2 — subir MP4 de prueba</h5>
+            <p class="hint sm">Genera un clip stub y lo sube con batch + SHA-256 + commit.</p>
+            <button type="button" id="datalake-upload-test" class="btn primary">Probar volcado MP4</button>
+            <pre id="datalake-upload-result" class="code hidden"></pre>
+          </article>
           <form id="monitoring-export-form" class="export-form">
             <div id="mon-export-streams" class="export-streams-list">
               <article class="export-stream-card" data-stream="rgb_video">
@@ -676,6 +874,61 @@
         </div>
       </section>
 
+      <section id="tab-access" class="page hidden">
+        <div class="portal-stack">
+          <article class="card card-spacious">
+            <header class="portal-zone-head">
+              <span class="portal-zone-icon" aria-hidden="true">⌁</span>
+              <div>
+                <h3>SSH remoto</h3>
+                <p class="hint zone-lead">Arranca o para el servicio SSH en el mini PC (systemd). Si ves «parado» pero accedes por SSH, puede ser solo que el nodo no tenga permisos <code>sudo</code> sin contraseña.</p>
+              </div>
+            </header>
+            <div id="access-ssh-status" class="status-banner card-inset"></div>
+            <div id="access-ssh-detail" class="hint sm access-ssh-detail"></div>
+            <div class="btn-row access-ssh-actions">
+              <button type="button" id="access-ssh-start" class="btn primary">Activar SSH</button>
+              <button type="button" id="access-ssh-stop" class="btn secondary">Desactivar SSH</button>
+            </div>
+          </article>
+          <article class="card card-spacious">
+            <header class="portal-zone-head">
+              <span class="portal-zone-icon" aria-hidden="true">⎔</span>
+              <div>
+                <h3>Puertos TCP en el equipo</h3>
+                <p class="hint zone-lead"><strong>En escucha</strong> = hay un proceso escuchando (puerto abierto en el equipo). Puedes <strong>cerrar</strong> la política de entrada o, con el formulario, <strong>permitir otro puerto</strong> en el firewall aunque aún no aparezca en la lista (hace falta ufw en el dispositivo).</p>
+              </div>
+            </header>
+            <form id="access-port-add-form" class="form inline-form access-port-add card-inset">
+              <p class="portal-kicker">Abrir puerto nuevo</p>
+              <label>Puerto TCP
+                <input type="number" id="access-port-new" name="port" min="1" max="65535" placeholder="9000" required />
+              </label>
+              <label>Etiqueta (opcional)
+                <input type="text" id="access-port-label" name="label" placeholder="API externa" maxlength="80" />
+              </label>
+              <button type="submit" class="btn primary">Permitir en firewall</button>
+            </form>
+            <div class="access-ports-wrap">
+              <table class="access-ports-table">
+                <thead>
+                  <tr>
+                    <th>Puerto</th>
+                    <th>Uso</th>
+                    <th>Estado</th>
+                    <th>Interfaces</th>
+                    <th>Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="access-ports-body"></tbody>
+              </table>
+            </div>
+            <div id="access-ufw-banner" class="status-banner card-inset hidden"></div>
+            <button type="button" id="access-refresh" class="btn secondary">Actualizar puertos</button>
+          </article>
+        </div>
+      </section>
+
       <section id="tab-test" class="page hidden">
         <div class="card test-dashboard">
           <div class="test-dashboard-grid">
@@ -746,6 +999,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=31"></script>
 </body>
 </html>

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlparse
-
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -19,6 +17,7 @@ from nilo_node.config.runtime_store import RuntimeSettings, RuntimeSettingsStore
 from nilo_node.mqtt.service import MqttService
 from nilo_node.network.wifi_manager import WifiApManager
 from nilo_node.system.metrics import system_metrics
+from nilo_node.setup.monitoring_health import monitoring_health_urls
 from nilo_node.util.node_id import node_short_id, verify_setup_login
 
 
@@ -96,6 +95,7 @@ class MonitoringSettingsPatch(BaseModel):
     pose_fps: int | None = Field(default=None, ge=1, le=60)
     required_landmarks: list[int] | None = None
     data_export: dict[str, Any] | None = None
+    datalake: dict[str, Any] | None = None
 
 
 class MonitoringHealthRequest(BaseModel):
@@ -219,29 +219,20 @@ def create_setup_router(
 
     @router.post("/monitoring/health-check", dependencies=[auth])
     async def monitoring_health_check(body: MonitoringHealthRequest) -> dict[str, Any]:
-        host = body.host.strip().rstrip("/")
+        host = body.host.strip()
         if not host:
             raise HTTPException(status_code=422, detail="Host vacío")
-        if "://" in host:
-            parsed = urlparse(host)
-            base = f"{parsed.scheme}://{parsed.netloc}"
-        else:
-            base = None
-
-        attempts: list[str] = []
-        if base:
-            attempts.append(f"{base.rstrip('/')}/api/health")
-        else:
-            attempts.extend(
-                f"https://{host}/api/health",
-                f"http://{host}/api/health",
-            )
+        attempts, api_base = monitoring_health_urls(host)
+        if not attempts:
+            raise HTTPException(status_code=422, detail="Host API no válido")
 
         last_error: str | None = None
+        last_status: int | None = None
         async with httpx.AsyncClient(timeout=httpx.Timeout(12.0), follow_redirects=True) as client:
             for url in attempts:
                 try:
                     response = await client.get(url)
+                    last_status = response.status_code
                     if response.status_code == 200:
                         body_json: Any
                         try:
@@ -253,12 +244,21 @@ def create_setup_router(
                             "url": url,
                             "status_code": response.status_code,
                             "body": body_json,
+                            "api_base": api_base,
+                            "attempts": attempts,
                         }
                     last_error = f"HTTP {response.status_code} en {url}"
                 except httpx.HTTPError as exc:
                     last_error = f"{url}: {exc}"
 
-        return {"ok": False, "url": attempts[0] if attempts else None, "error": last_error or "Sin respuesta"}
+        return {
+            "ok": False,
+            "url": attempts[0] if attempts else None,
+            "status_code": last_status,
+            "error": last_error or "Sin respuesta",
+            "attempts": attempts,
+            "api_base": api_base,
+        }
 
     @router.post("/mqtt/test-connection", dependencies=[auth])
     async def mqtt_test_connection(body: MqttTestRequest) -> dict[str, Any]:

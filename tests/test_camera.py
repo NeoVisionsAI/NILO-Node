@@ -17,6 +17,23 @@ from nilo_node.sources.registry import init_camera_manager
 
 
 @pytest.mark.asyncio
+async def test_probe_oak_clears_stale_mock(tmp_path: Path) -> None:
+    config = AppConfig.model_validate(
+        {
+            "storage": {"base_path": str(tmp_path)},
+            "camera": {"mock_when_unavailable": True, "auto_connect": False},
+        }
+    )
+    camera = CameraManager(config)
+    await camera.connect(None)
+    assert camera.get_status().connection_state.value == "connected"
+    result = await camera.probe_oak_hardware(reconcile=True)
+    assert result["hardware_linked"] is False
+    assert result["reconciled"] is True
+    assert camera.get_status().connection_state.value == "disconnected"
+
+
+@pytest.mark.asyncio
 async def test_connect_mock_when_no_hardware(tmp_path: Path) -> None:
     config = AppConfig.model_validate(
         {

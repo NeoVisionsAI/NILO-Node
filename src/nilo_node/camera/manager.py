@@ -413,6 +413,74 @@ class CameraManager:
             self._recording = False
             return self.get_status()
 
+    def _session_is_real_oak(self) -> bool:
+        if self._state != CameraConnectionState.CONNECTED:
+            return False
+        if getattr(self._pipeline, "mode", None) != "depthai":
+            return False
+        if getattr(self._pipeline, "_use_synthetic", False):
+            return False
+        return getattr(self._pipeline, "_session", None) is not None
+
+    async def probe_oak_hardware(self, *, reconcile: bool = True) -> dict[str, object]:
+        """Scan for OAK devices and verify the active session is real (not stale mock)."""
+        devices = await self.discover()
+        depthai_ok = depthai_available()
+        pre = self.get_status()
+
+        real_session = self._session_is_real_oak()
+        frame_ok = False
+        if real_session:
+            jpeg = await self.get_preview_jpeg(wait_for_frame=True, stream="rgb")
+            frame_ok = jpeg is not None and not pre.preview_synthetic
+
+        oak_discovered = len(devices) > 0
+        hardware_linked = real_session and frame_ok
+
+        messages: list[str] = []
+        if not depthai_ok:
+            messages.append("DepthAI no instalado en el nodo")
+        elif oak_discovered:
+            messages.append(f"{len(devices)} OAK detectada(s) en red/USB")
+        else:
+            messages.append("Ninguna OAK en el escaneo DepthAI")
+
+        if hardware_linked:
+            messages.append("Enlace OAK activo con frame real")
+        elif pre.connection_state == CameraConnectionState.CONNECTED:
+            if pre.pipeline_mode == "mock" or pre.connected_device_id == "mock-oak-device":
+                messages.append("Sesión en simulación — no hay OAK real conectada ahora")
+            elif real_session and not frame_ok:
+                messages.append("Pipeline OAK sin frames — comprueba PoE/cable")
+            else:
+                messages.append("Sesión previa sin enlace OAK válido")
+        else:
+            messages.append("No hay sesión de captura abierta en el nodo")
+
+        reconciled = False
+        if (
+            reconcile
+            and pre.connection_state == CameraConnectionState.CONNECTED
+            and not hardware_linked
+        ):
+            await self.disconnect()
+            reconciled = True
+
+        post = self.get_status()
+        return {
+            "ok": hardware_linked,
+            "hardware_linked": hardware_linked,
+            "oak_discovered": oak_discovered,
+            "devices_found": len(devices),
+            "devices": [d.model_dump() for d in devices],
+            "depthai_available": depthai_ok,
+            "frame_ok": frame_ok,
+            "reconciled": reconciled,
+            "message": " · ".join(messages),
+            "status": post.model_dump(),
+            "model": self.get_model_state(),
+        }
+
     def get_status(self) -> CameraStatus:
         devices = discover_devices() if depthai_available() else []
         preview_synthetic = False

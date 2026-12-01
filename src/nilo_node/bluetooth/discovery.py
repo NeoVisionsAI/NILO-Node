@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 import shutil
+from pathlib import Path
 from typing import Iterable
 
 from nilo_node.bluetooth.models import BluetoothDeviceInfo, normalize_mac
@@ -14,6 +15,10 @@ logger = logging.getLogger(__name__)
 
 _DEVICE_LINE = re.compile(
     r"^Device\s+(?P<mac>[0-9A-Fa-f:]{17})\s+(?P<name>.+)$"
+)
+_CONTROLLER_MAC = re.compile(
+    r"Controller\s+(?P<mac>[0-9A-Fa-f:]{17})",
+    re.IGNORECASE,
 )
 _RSSI_LINE = re.compile(r"RSSI:\s*(?P<rssi>-?\d+)")
 
@@ -152,6 +157,40 @@ async def power_on_adapter() -> None:
 async def adapter_powered() -> bool:
     output = await _run_bluetoothctl("show", timeout=5.0)
     return "Powered: yes" in output
+
+
+async def adapter_discoverable() -> bool:
+    output = await _run_bluetoothctl("show", timeout=5.0)
+    return "Discoverable: yes" in output
+
+
+async def adapter_mac_address(fallback_adapter: str = "hci0") -> str | None:
+    try:
+        output = await _run_bluetoothctl("show", timeout=5.0)
+        match = _CONTROLLER_MAC.search(output)
+        if match:
+            return normalize_mac(match.group("mac"))
+    except RuntimeError:
+        pass
+    addr_path = Path(f"/sys/class/bluetooth/{fallback_adapter}/address")
+    if addr_path.is_file():
+        try:
+            return normalize_mac(addr_path.read_text(encoding="utf-8").strip())
+        except ValueError:
+            pass
+    return None
+
+
+async def set_discoverable(enabled: bool) -> None:
+    await power_on_adapter()
+    state = "on" if enabled else "off"
+    await _run_bluetoothctl("discoverable", state, timeout=5.0)
+    await _run_bluetoothctl("pairable", state, timeout=5.0)
+
+
+async def set_adapter_power(enabled: bool) -> None:
+    state = "on" if enabled else "off"
+    await _run_bluetoothctl("power", state, timeout=5.0)
 
 
 def merge_device_lists(*lists: Iterable[BluetoothDeviceInfo]) -> list[BluetoothDeviceInfo]:

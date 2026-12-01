@@ -35,6 +35,14 @@ class TestRecordingRequest(BaseModel):
     duration_sec: float = Field(default=10.0, ge=1.0, le=30.0)
 
 
+class AdapterPowerRequest(BaseModel):
+    enabled: bool
+
+
+class AdapterDiscoverableRequest(BaseModel):
+    enabled: bool
+
+
 def create_bluetooth_router(config: AppConfig, bluetooth: BluetoothManager) -> APIRouter:
     router = APIRouter(prefix="/api/v1/bluetooth", tags=["bluetooth"])
     auth = Depends(require_auth(config))
@@ -64,6 +72,30 @@ def create_bluetooth_router(config: AppConfig, bluetooth: BluetoothManager) -> A
     async def bluetooth_status() -> dict[str, Any]:
         if not bluetooth.get_status().mock:
             await bluetooth.sync_connection_state()
+        return bluetooth.get_status().model_dump(mode="json")
+
+    @router.post("/probe", dependencies=[auth])
+    async def bluetooth_probe() -> dict[str, Any]:
+        """Comprueba enlaces reales y limpia micrófonos marcados conectados sin emparejar."""
+        try:
+            return await bluetooth.probe_connections(reconcile=True)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    @router.post("/adapter/power", dependencies=[auth])
+    async def adapter_power(body: AdapterPowerRequest) -> dict[str, Any]:
+        try:
+            await bluetooth.set_adapter_power(body.enabled)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        return bluetooth.get_status().model_dump(mode="json")
+
+    @router.post("/adapter/discoverable", dependencies=[auth])
+    async def adapter_discoverable(body: AdapterDiscoverableRequest) -> dict[str, Any]:
+        try:
+            await bluetooth.set_discoverable(body.enabled)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
         return bluetooth.get_status().model_dump(mode="json")
 
     @router.post("/connect", dependencies=[auth])

@@ -223,6 +223,11 @@ async def run_async(config_path: str | None = None) -> None:
     )
     saved_settings = settings_store.load()
     # WiFi is started by deploy (POST /wifi/restart), not during boot — avoids uap0 races.
+    if saved_settings.cardmed.get("api_base"):
+        base = str(saved_settings.cardmed["api_base"]).strip().rstrip("/")
+        if base:
+            config.cardmed = config.cardmed.model_copy(update={"api_base": base})
+            logger.info("CardMed api_base loaded from runtime settings")
     if any(
         [
             saved_settings.camera,

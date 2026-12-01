@@ -63,6 +63,8 @@ class BluetoothManager:
         self._last_discovered: list[BluetoothDeviceInfo] = []
         self._test_recording_dir = test_recordings_dir(Path(config.storage.base_path))
         self._reconnect_task: asyncio.Task[None] | None = None
+        self._discoverable = False
+        self._adapter_mac: str | None = None
 
     def _adapter_available(self) -> bool:
         return Path(f"/sys/class/bluetooth/{self._bt.adapter}").exists()
@@ -91,6 +93,7 @@ class BluetoothManager:
         ):
             self._mock = True
             self._powered = True
+            self._adapter_mac = "11:22:33:44:55:66"
             self._adapter_state = BluetoothAdapterState.MOCK
             logger.info(
                 "Bluetooth mock mode (adapter %s unavailable or bluetoothctl missing)",
@@ -102,6 +105,7 @@ class BluetoothManager:
             if self._bt.auto_power_on:
                 await discovery.power_on_adapter()
             self._powered = await discovery.adapter_powered()
+            self._adapter_mac = await discovery.adapter_mac_address(self._bt.adapter)
             self._adapter_state = BluetoothAdapterState.RUNNING
             await self.sync_connection_state()
             logger.info("Bluetooth adapter ready: %s", self._bt.adapter)
@@ -371,9 +375,83 @@ class BluetoothManager:
             return (timestamp % interval) < burst
         return True
 
+    async def set_adapter_power(self, enabled: bool) -> None:
+        if self._mock:
+            self._powered = enabled
+            if not enabled:
+                self._discoverable = False
+            return
+        if enabled:
+            await discovery.power_on_adapter()
+        else:
+            await discovery.set_adapter_power(False)
+            self._discoverable = False
+        self._powered = await discovery.adapter_powered() if enabled else False
+
+    async def set_discoverable(self, enabled: bool) -> None:
+        if self._mock:
+            self._discoverable = enabled
+            self._powered = True
+            return
+        if not self._powered:
+            await discovery.power_on_adapter()
+            self._powered = True
+        await discovery.set_discoverable(enabled)
+        self._discoverable = await discovery.adapter_discoverable()
+
+    async def probe_connections(self, *, reconcile: bool = True) -> dict[str, object]:
+        """Sincroniza BlueZ y corrige micrófonos «conectados» fantasma en SQLite."""
+        messages: list[str] = []
+        cleared = 0
+        if not self._mock:
+            await self.sync_connection_state()
+            connected_macs = await discovery.sync_connected_macs()
+            messages.append(f"BlueZ: {len(connected_macs)} enlace(s) activo(s)")
+        else:
+            connected_macs = set()
+            messages.append("Modo simulación Bluetooth")
+
+        for mic in self._repo.list_bluetooth_mics():
+            should_clear = False
+            if mic.connected and not mic.paired:
+                should_clear = True
+            elif self._mock and mic.connected:
+                should_clear = True
+            elif not self._mock and mic.connected and mic.mac_address not in connected_macs:
+                should_clear = True
+            if should_clear and reconcile:
+                self._repo.upsert_bluetooth_mic(
+                    mic.mac_address,
+                    device_name=mic.device_name,
+                    connected=False,
+                    record_enabled=mic.record_enabled,
+                    paired=mic.paired,
+                    metadata_patch={
+                        "display_name": mic.display_name,
+                        "recording_mode": mic.recording_mode.value,
+                        "recording_interval_sec": mic.recording_interval_sec,
+                        "recording_active": False,
+                    },
+                )
+                cleared += 1
+
+        if cleared:
+            messages.append(f"Se limpiaron {cleared} estado(s) obsoleto(s)")
+        else:
+            messages.append("Sin estados obsoletos")
+
+        status = self.get_status()
+        return {
+            "ok": True,
+            "reconciled": cleared > 0,
+            "cleared_stale": cleared,
+            "message": " · ".join(messages),
+            **status.model_dump(mode="json"),
+        }
+
     def get_status(self) -> BluetoothStatus:
         mics = self._repo.list_bluetooth_mics()
-        connected = [m for m in mics if m.connected]
+        connected = [m for m in mics if m.connected and m.paired]
         recording = [
             m
             for m in connected
@@ -382,10 +460,11 @@ class BluetoothManager:
         return BluetoothStatus(
             enabled=self._bt.enabled,
             adapter=self._bt.adapter,
+            adapter_mac=self._adapter_mac,
             adapter_state=self._adapter_state,
             mock=self._mock,
             powered=self._powered,
-            discoverable=False,
+            discoverable=self._discoverable,
             connected_count=len(connected),
             recording_count=len(recording),
             capture_enabled=self._capture_enabled,

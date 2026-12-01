@@ -64,8 +64,14 @@ def create_camera_router(
 
     @router.post("/refresh", dependencies=[auth])
     async def refresh_camera() -> dict[str, Any]:
-        """Refresh connection status (no disconnect)."""
-        return camera.get_status().model_dump()
+        """Comprueba OAK en red y sesión real; limpia mock obsoleto si aplica."""
+        return await camera.probe_oak_hardware(reconcile=True)
+
+    @router.post("/probe", dependencies=[auth])
+    async def probe_camera(
+        reconcile: bool = Query(default=True, description="Desconectar si solo hay sesión mock/obsoleta"),
+    ) -> dict[str, Any]:
+        return await camera.probe_oak_hardware(reconcile=reconcile)
 
     @router.get("/status", dependencies=[auth])
     async def camera_status() -> dict[str, Any]:

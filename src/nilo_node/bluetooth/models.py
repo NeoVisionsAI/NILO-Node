@@ -60,6 +60,7 @@ class BluetoothMicRecord(BaseModel):
 class BluetoothStatus(BaseModel):
     enabled: bool
     adapter: str
+    adapter_mac: str | None = None
     adapter_state: BluetoothAdapterState
     mock: bool = False
     powered: bool = False

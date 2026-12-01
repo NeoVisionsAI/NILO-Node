@@ -15,6 +15,8 @@ from nilo_node.api.routers.cardmed import create_cardmed_router
 from nilo_node.api.routers.chunks import create_chunks_router
 from nilo_node.api.routers.devices import create_devices_router
 from nilo_node.api.routers.setup import create_setup_router
+from nilo_node.api.routers.access import create_access_router
+from nilo_node.api.routers.ssh import create_ssh_router
 from nilo_node.api.routers.storage import create_storage_router
 from nilo_node.api.routers.sync import create_sync_router
 from nilo_node.api.routers.export_ops import create_export_router
@@ -98,9 +100,11 @@ def create_app(
     app.include_router(
         create_camera_router(config, camera_manager, config_path=config_path)
     )
-    app.include_router(create_cardmed_router(config, cardmed_service))
+    app.include_router(create_cardmed_router(config, cardmed_service, settings_store))
     app.include_router(create_bluetooth_router(config, bluetooth_manager))
     app.include_router(create_wifi_router(config, wifi_manager, config_path=config_path))
+    app.include_router(create_access_router(config, settings_store))
+    app.include_router(create_ssh_router(config, settings_store))
     if settings_store is not None and settings_applier is not None:
         app.include_router(
             create_setup_router(

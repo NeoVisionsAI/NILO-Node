@@ -1,13 +1,15 @@
 const TOKEN_KEY = "nilo_setup_token";
 const THEME_KEY = "nilo_theme";
 const PAGE_META = {
-  dashboard: { title: "Panel", subtitle: "Estado general del nodo", icon: "◉" },
+  dashboard: { title: "Resumen", subtitle: "Estado rápido del nodo", icon: "◉" },
+  monitoring: { title: "Monitorización", subtitle: "Registro, volcado y calidad", icon: "◷" },
   wifi: { title: "WiFi", subtitle: "Punto de acceso y credenciales", icon: "⌂" },
-  camera: { title: "Cámara", subtitle: "Conexión OAK, capturas y modelo", icon: "▣" },
-  bluetooth: { title: "Audio BT", subtitle: "Micrófonos inalámbricos", icon: "♫" },
-  monitoring: { title: "Monitorización", subtitle: "Registro, pose y servidor", icon: "◷" },
+  btdevices: { title: "Bluetooth", subtitle: "Hardware y diagnóstico", icon: "⎔" },
+  cardmed: { title: "CardMed", subtitle: "Dispositivo BT y backend API", icon: "📱" },
+  camera: { title: "Camera AI", subtitle: "OAK · conexión, capturas y modelo", icon: "▣" },
+  bluetooth: { title: "Audio BT", subtitle: "Micrófonos y pruebas", icon: "♫" },
   mqtt: { title: "MQTT", subtitle: "Broker y canales del nodo", icon: "⇄" },
-  cardmed: { title: "CardMed", subtitle: "Dispositivos en la red del nodo", icon: "📱" },
+  access: { title: "Puertos y acceso", subtitle: "SSH del equipo y firewall", icon: "⌁" },
   test: { title: "Test", subtitle: "Prueba de recogida temporal", icon: "⏱" },
 };
 const TITLES = Object.fromEntries(Object.entries(PAGE_META).map(([k, v]) => [k, v.title]));
@@ -18,6 +20,61 @@ const CAM_STATE_LABELS = {
   connected: "Conectada",
   error: "Error",
 };
+
+/** OAK física (DepthAI), no sesión mock/simulación del pipeline. */
+function isCameraHardwareLinked(cam) {
+  if (!cam || cam.connection_state !== "connected") return false;
+  if (cam.pipeline_mode === "mock") return false;
+  if (cam.preview_synthetic) return false;
+  if (cam.connected_device_id === "mock-oak-device") return false;
+  return cam.depthai_available !== false;
+}
+
+function cameraStatusPresentation(cam) {
+  if (!cam) return { label: "—", pillOn: false, statClass: "stat-off" };
+  const raw = cam.connection_state || "disconnected";
+  if (raw === "error") return { label: "Error", pillOn: false, statClass: "stat-warn" };
+  if (raw === "connecting") return { label: "Conectando…", pillOn: false, statClass: "stat-warn" };
+  if (isCameraHardwareLinked(cam)) {
+    return { label: "OAK conectada", pillOn: true, statClass: "stat-ok" };
+  }
+  return { label: "Desconectada", pillOn: false, statClass: "stat-off" };
+}
+
+function countBtMicsLinked(bt) {
+  const mics = bt?.mics || [];
+  return mics.filter((m) => m.connected && m.paired).length;
+}
+
+function bluetoothStatusPresentation(bt) {
+  const count = countBtMicsLinked(bt);
+  const paired = (bt?.mics || []).filter((m) => m.paired).length;
+  if (bt?.mock) {
+    return {
+      label: count > 0 ? `${count} simulado(s)` : "Sin micrófonos",
+      pillOn: false,
+      detail: paired ? `${paired} guardado(s)` : "Sin emparejados",
+    };
+  }
+  return {
+    label: count > 0 ? `${count} conectado(s)` : "Sin micrófonos",
+    pillOn: count > 0,
+    detail: paired ? `${paired} emparejado(s)` : "Sin emparejados",
+  };
+}
+
+async function probeBluetoothState(options = {}) {
+  try {
+    return await api("/api/v1/bluetooth/probe", {
+      method: "POST",
+      body: "{}",
+      silent: true,
+      ...options,
+    });
+  } catch {
+    return null;
+  }
+}
 
 const MON_DAYS = [
   { id: "mon", label: "Lun" },
@@ -268,11 +325,17 @@ function showTab(name) {
   if (name === "monitoring") {
     loadMonitoringTab({ silent: true }).catch(() => {});
   }
+  if (name === "btdevices") {
+    loadBtDevicesTab({ silent: true }).catch(() => {});
+  }
   if (name === "bluetooth") {
     loadBluetoothTab({ silent: true }).catch(() => {});
   }
   if (name === "cardmed") {
     loadCardmedTab({ silent: true }).catch(() => {});
+  }
+  if (name === "access") {
+    loadAccessTab({ silent: true }).catch(() => {});
   }
   if (name === "test") {
     loadTestTab({ silent: true }).catch(() => {});
@@ -386,6 +449,7 @@ async function loadSettingsForms() {
   }
   if ($("monitoring-export-form")) {
     loadDataExportSettings(merged.monitoring?.data_export || {});
+    loadDatalakeSettings(merged.monitoring?.datalake || {});
   }
   return merged;
 }
@@ -710,6 +774,24 @@ function loadDataExportSettings(dataExport = {}) {
   updateExportEthernetUi();
 }
 
+function loadDatalakeSettings(dl = {}) {
+  if ($("datalake-url")) $("datalake-url").value = dl.url || "";
+  if ($("datalake-site-id")) $("datalake-site-id").value = dl.site_id || "hospital-a";
+  if ($("datalake-api-key") && dl.api_key) $("datalake-api-key").value = dl.api_key;
+}
+
+function collectDatalakeSettings() {
+  return {
+    url: $("datalake-url")?.value?.trim() || "",
+    api_key: $("datalake-api-key")?.value?.trim() || "",
+    site_id: $("datalake-site-id")?.value?.trim() || "hospital-a",
+  };
+}
+
+async function saveDatalakeSettings() {
+  await saveSettings("monitoring", { datalake: collectDatalakeSettings() }, "NAS datalake guardado");
+}
+
 function collectDataExportSettings() {
   const out = { _ethernet_devices: exportEthernetDevices };
   for (const stream of EXPORT_STREAMS) {
@@ -828,10 +910,71 @@ function initMonitoringExportPanel() {
   $("mon-export-probe-run")?.addEventListener("click", () => {
     runExportProbe().catch((err) => showToast(err.message, "error"));
   });
+  $("datalake-check")?.addEventListener("click", async () => {
+    const out = $("datalake-check-result");
+    try {
+      await saveDatalakeSettings();
+      const body = {
+        ...collectDatalakeSettings(),
+        create_test_batch: true,
+      };
+      const r = await api("/api/v1/export/nas/datalake/check", {
+        method: "POST",
+        body: JSON.stringify(body),
+        silent: true,
+      });
+      if (out) {
+        out.textContent = JSON.stringify(r, null, 2);
+        out.classList.remove("hidden");
+      }
+      showToast(r.ok ? "NAS datalake: conexión OK" : r.error || "Fallo fase 1", r.ok ? "ok" : "error");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+  $("datalake-scan")?.addEventListener("click", async () => {
+    const out = $("datalake-check-result");
+    try {
+      const r = await api("/api/v1/export/nas/datalake/scan", {
+        method: "POST",
+        body: JSON.stringify({ subnet: "192.168.7.0/24" }),
+        silent: true,
+      });
+      if (r.found?.length && $("datalake-url") && ! $("datalake-url").value) {
+        $("datalake-url").value = r.found[0].url;
+      }
+      if (out) {
+        out.textContent = JSON.stringify(r, null, 2);
+        out.classList.remove("hidden");
+      }
+      showToast(r.ok ? `${r.found.length} datalake encontrado(s)` : "Sin datalake en el escaneo", r.ok ? "ok" : "error");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+  $("datalake-upload-test")?.addEventListener("click", async () => {
+    const out = $("datalake-upload-result");
+    try {
+      await saveDatalakeSettings();
+      const r = await api("/api/v1/export/nas/datalake/upload-test", {
+        method: "POST",
+        body: "{}",
+        silent: true,
+      });
+      if (out) {
+        out.textContent = JSON.stringify(r, null, 2);
+        out.classList.remove("hidden");
+      }
+      showToast(r.ok ? `MP4 subido — batch ${r.batch_id || "?"}` : r.error || "Fallo fase 2", r.ok ? "ok" : "error");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const patch = {
       data_export: collectDataExportSettings(),
+      datalake: collectDatalakeSettings(),
       api_host: ($("mon-api-host")?.value || "nilomed.eu").trim(),
       enabled: monitoringEnabled,
     };
@@ -953,27 +1096,25 @@ function renderMqttChannel(d) {
 
 async function loadDashboard(options = {}) {
   const { silent = false } = options;
+  await probeBluetoothState({ silent: true });
   const d = await api("/api/v1/setup/dashboard", {
     silent,
-    successMessage: silent ? null : "Panel actualizado",
+    successMessage: silent ? null : "Resumen actualizado",
   });
   dashboardCache = d;
   $("node-id").textContent = d.node_short_id || d.node_id;
   updateDashboardHero(d);
 
-  const camCls =
-    d.camera.connection_state === "connected"
-      ? "stat-ok"
-      : d.camera.connection_state === "error"
-        ? "stat-warn"
-        : "stat-off";
-  const camLabel = CAM_STATE_LABELS[d.camera.connection_state] || d.camera.connection_state;
+  const camPresent = cameraStatusPresentation(d.camera);
+  const camCls = camPresent.statClass;
+  const camLabel = camPresent.label;
+  const btPresent = bluetoothStatusPresentation(d.bluetooth);
 
   const wifiActive = d.wifi.running || d.wifi.host_ap_detected;
   $("dashboard-cards").innerHTML = [
-    statCard("Cámara", camLabel, camCls),
+    statCard("Camera AI", camLabel, camCls),
     statCard("WiFi AP", wifiActive ? d.wifi.ssid : "Parado", wifiActive ? "stat-ok" : "stat-warn"),
-    statCard("Audio BT", `${d.bluetooth.connected_count} conectado(s)`, ""),
+    statCard("Audio BT", btPresent.label, btPresent.pillOn ? "stat-ok" : ""),
     statCard("MQTT", d.mqtt?.connected ? "Conectado" : "Off", d.mqtt?.connected ? "stat-ok" : "stat-off"),
     statCard("Modelo pose", d.camera_model?.loaded ? (d.camera_model.backend || "OK") : "Sin cargar", d.camera_model?.loaded ? "stat-ok" : "stat-off"),
   ].join("");
@@ -1025,23 +1166,22 @@ function updateCamConnectionIcon(s) {
   const hint = $("cam-connection-hint");
   if (!icon || !label || !hint) return;
 
-  const state = s.connection_state || "disconnected";
+  const hardware = isCameraHardwareLinked(s);
+  const state = hardware ? s.connection_state || "disconnected" : "disconnected";
   icon.className = `cam-icon ${state}`;
-  label.textContent = CAM_STATE_LABELS[state] || state;
+  if (state === "connected") {
+    label.textContent = "Conectada";
+  } else {
+    label.textContent = CAM_STATE_LABELS[state] || state;
+  }
 
   if (state === "connected") {
     icon.textContent = "●";
-    if (s.preview_synthetic) {
-      hint.textContent = "Enlace activo pero sin frames reales — revisa PoE e IP de la cámara";
-    } else if (s.pipeline_mode === "mock") {
-      hint.textContent = "Modo simulación — Capturar RGB o ToF bajo demanda";
-    } else {
-      hint.textContent = `Conectada (${s.connected_device_id || "OAK"}) — Capturar RGB o ToF`;
-    }
-  } else if (state === "connecting") {
+    hint.textContent = `OAK (${s.connected_device_id || "—"}) — Capturar RGB o ToF`;
+  } else if (s.connection_state === "connecting") {
     icon.textContent = "◌";
     hint.textContent = "Estableciendo enlace con la cámara…";
-  } else if (state === "error") {
+  } else if (s.connection_state === "error") {
     icon.textContent = "✕";
     hint.textContent = s.last_error || "Revisa PoE/USB e IP de la cámara";
   } else {
@@ -1071,7 +1211,10 @@ function updateCamConnectButton(s) {
 
 function renderCameraStatusSummary(s) {
   camStatusCache = s;
-  const state = CAM_STATE_LABELS[s.connection_state] || s.connection_state;
+  const linked = isCameraHardwareLinked(s);
+  const state = linked
+    ? CAM_STATE_LABELS[s.connection_state] || s.connection_state
+    : CAM_STATE_LABELS.disconnected;
   const rows = [
     ["Estado", state],
     ["DepthAI", s.depthai_available ? "Disponible" : "No instalado / no detectado"],
@@ -1092,22 +1235,13 @@ function renderCameraStatusSummary(s) {
   updateCamConnectButton(s);
   renderModelStatus(s.model);
 
-  if (s.connection_state === "connected") {
-    if (s.preview_synthetic) {
-      setCamBanner(
-        "La OAK no entrega frames reales (vista sintética). Comprueba PoE, cable e IP en Configuración.",
-        "err",
-      );
-      setCameraPreviewSynthetic(true);
-    } else {
-      setCameraPreviewSynthetic(false);
-      setCamBanner(
-        s.pipeline_mode === "mock"
-          ? "Conectado en modo simulación (mock) — captura bajo demanda"
-          : `Cámara conectada (${s.connected_device_id || "OAK"}) — captura bajo demanda`,
-        s.pipeline_mode === "mock" ? "warn" : "ok",
-      );
-    }
+  if (linked && s.connection_state === "connected") {
+    setCameraPreviewSynthetic(false);
+    setCamBanner(`OAK conectada (${s.connected_device_id || "—"}) — captura bajo demanda`, "ok");
+  } else if (s.connection_state === "connected" && !linked) {
+    setCameraPreviewSynthetic(false);
+    setCamBanner("", "warn");
+    $("cam-banner")?.classList.add("hidden");
   } else if (s.connection_state === "error") {
     setCameraPreviewSynthetic(false);
     setCamBanner(s.last_error || "Error al conectar la cámara", "err");
@@ -1165,11 +1299,15 @@ function clearCameraPreview(message = "Sin captura — conecta la cámara y puls
   }
 }
 
+function applyCameraStatusPayload(s) {
+  $("cam-status").textContent = JSON.stringify(s, null, 2);
+  renderCameraStatusSummary(s);
+}
+
 async function loadCameraStatus(options = {}) {
   const { silent = false } = options;
   const s = await api("/api/v1/camera/status", { silent });
-  $("cam-status").textContent = JSON.stringify(s, null, 2);
-  renderCameraStatusSummary(s);
+  applyCameraStatusPayload(s);
   return s;
 }
 
@@ -1184,6 +1322,33 @@ async function loadMonitoringTab(options = {}) {
   toggleMonitoringScheduleFields(mon.schedule_mode || "always");
   setMonitoringToggle(mon.enabled);
   await updateMonitoringModelFields();
+  await updateMonitoringOverview(mon, options);
+}
+
+async function updateMonitoringOverview(mon, options = {}) {
+  await probeBluetoothState({ silent: true });
+  const dash = await api("/api/v1/setup/dashboard", { silent: true, ...options });
+  dashboardCache = dash;
+  const enabled = Boolean(mon?.enabled);
+  const recPill = $("mon-pill-recording");
+  recPill?.setAttribute("data-state", enabled ? "on" : "off");
+  if ($("mon-pill-recording-val")) $("mon-pill-recording-val").textContent = enabled ? "Activa" : "Off";
+
+  const camPresent = cameraStatusPresentation(dash.camera);
+  $("mon-pill-camera")?.setAttribute("data-state", camPresent.pillOn ? "on" : "off");
+  if ($("mon-pill-camera-val")) $("mon-pill-camera-val").textContent = camPresent.label;
+
+  const btPresent = bluetoothStatusPresentation(dash.bluetooth);
+  $("mon-pill-audio")?.setAttribute("data-state", btPresent.pillOn ? "on" : "off");
+  if ($("mon-pill-audio-val")) $("mon-pill-audio-val").textContent = btPresent.label;
+
+  const exports = mon.data_export || {};
+  const vals = Object.values(exports);
+  const remote = vals.some((v) => v === "server" || v === "nas");
+  $("mon-pill-export")?.setAttribute("data-state", remote ? "on" : "off");
+  if ($("mon-pill-export-val")) {
+    $("mon-pill-export-val").textContent = remote ? "Remoto" : "Local";
+  }
 }
 
 $("login-form").addEventListener("submit", async (e) => {
@@ -1301,6 +1466,41 @@ $("mqtt-test-connection")?.addEventListener("click", async () => {
       resultEl.classList.add("err");
       resultEl.textContent = `✕ ${err.message}`;
     }
+  }
+});
+
+$("cam-refresh-check")?.addEventListener("click", async () => {
+  const btn = $("cam-refresh-check");
+  const msgEl = $("cam-probe-message");
+  if (btn) btn.disabled = true;
+  try {
+    const probe = await api("/api/v1/camera/probe", {
+      method: "POST",
+      body: "{}",
+      silent: true,
+    });
+    const status = probe.status
+      ? { ...probe.status, model: probe.model ?? probe.status.model }
+      : null;
+    if (status) applyCameraStatusPayload(status);
+    else await loadCameraStatus({ silent: true });
+
+    if (msgEl) {
+      msgEl.textContent = probe.message || "";
+      msgEl.classList.remove("hidden");
+    }
+    const pres = cameraStatusPresentation(status || probe.status || {});
+    const suffix = probe.reconciled ? " · sesión local cerrada" : "";
+    showToast(`${pres.label}${suffix}`, pres.pillOn ? "ok" : "error");
+    dashboardCache = null;
+  } catch (err) {
+    showToast(err.message || "Error comprobando OAK", "error");
+    if (msgEl) {
+      msgEl.textContent = err.message || "";
+      msgEl.classList.remove("hidden");
+    }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 });
 
@@ -1536,15 +1736,24 @@ $("mon-health-check")?.addEventListener("click", async () => {
       body: JSON.stringify({ host }),
       silent: true,
     });
-    if (r.ok) showToast("Conexión correcta con el servidor", "ok");
     if (resultEl) {
+      resultEl.classList.remove("hidden");
       resultEl.classList.toggle("ok", Boolean(r.ok));
       resultEl.classList.toggle("err", !r.ok);
-      resultEl.textContent = r.ok
-        ? `✓ Conexión correcta (${r.url})`
-        : `✕ Error: ${r.error || "No responde"}`;
+      if (r.ok) {
+        showToast(`Health OK (${r.status_code})`, "ok");
+        resultEl.textContent = `✓ ${r.status_code} en ${r.url}`;
+      } else {
+        const tried = (r.attempts || []).join(" · ");
+        resultEl.textContent = `✕ ${r.error || "No responde"}${tried ? `\nProbado: ${tried}` : ""}`;
+        showToast(r.error || "El remoto no respondió 200", "error");
+      }
     }
-    if (r.ok) await saveSettings("monitoring", { api_host: host }, "Host API guardado");
+    if (r.ok) {
+      const saveHost = r.api_base || host.replace(/\/health\/?$/i, "").replace(/\/api\/health\/?$/i, "");
+      await saveSettings("monitoring", { api_host: saveHost }, "Host API guardado");
+      if ($("mon-api-host") && r.api_base) $("mon-api-host").value = r.api_base;
+    }
   } catch (err) {
     if (resultEl) {
       resultEl.classList.add("err");
@@ -1736,10 +1945,11 @@ function renderBtConnectedList() {
           ? "activada (en espera)"
           : "grabando"
         : "sin grabación";
-      return `<li class="selectable${selected}" data-mac="${btEscape(m.mac_address)}">
-        <div>
+      return `<li class="selectable bt-mic-card${selected}" data-mac="${btEscape(m.mac_address)}">
+        <div class="bt-mic-card-body">
           <div class="name">${btEscape(m.label || m.mac_address)}</div>
-          <div class="mac">${btEscape(m.mac_address)} · ${btEscape(link)} · ${btEscape(BT_RECORDING_MODE_LABELS[m.recording_mode] || m.recording_mode)} · ${btEscape(rec)}</div>
+          <div class="mac">${btEscape(m.mac_address)} · ${btEscape(link)}</div>
+          <div class="bt-mic-tags"><span class="device-badge">${btEscape(BT_RECORDING_MODE_LABELS[m.recording_mode] || m.recording_mode)}</span><span class="device-badge">${btEscape(rec)}</span></div>
         </div>
       </li>`;
     })
@@ -1772,7 +1982,9 @@ function showBtMicDetail(mac) {
 }
 
 async function loadBluetoothTab(options = {}) {
-  btStatusCache = await api("/api/v1/bluetooth/status", options);
+  const probed = await probeBluetoothState({ silent: true, ...options });
+  if (probed) btStatusCache = probed;
+  else btStatusCache = await api("/api/v1/bluetooth/status", options);
   try {
     const settings = await api("/api/v1/setup/settings", { silent: true });
     fillForm($("bt-reconnect-form"), {
@@ -1795,6 +2007,18 @@ async function loadBluetoothTab(options = {}) {
   }
   renderBtDiscoveredList();
 }
+
+$("bt-audio-refresh")?.addEventListener("click", async () => {
+  try {
+    const probe = await probeBluetoothState({ silent: true });
+    await loadBluetoothTab({ silent: true });
+    const n = countBtMicsLinked(btStatusCache);
+    const extra = probe?.cleared_stale ? " · estados corregidos" : "";
+    showToast(n ? `${n} micrófono(s) conectado(s)${extra}` : `Sin micrófonos conectados${extra}`, "ok");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
 
 $("bt-discover").addEventListener("click", async () => {
   const statusEl = $("bt-scan-status");
@@ -1980,29 +2204,557 @@ function renderCardmedPlatformStatus(platform) {
   el.innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><span>${btEscape(String(v))}</span></div>`).join("");
 }
 
+function cardmedLooksLike(device) {
+  const hay = `${device.name || ""} ${device.label || ""} ${device.display_name || ""} ${device.device_name || ""}`.toLowerCase();
+  return hay.includes("cardmed");
+}
+
+let cardmedBtSelectedDiscoverMac = null;
+let cardmedBtDiscoveredDevices = [];
+let cardmedBtSelectedPairedMac = null;
+
+function renderCardmedBtDiscoverList() {
+  const list = $("cardmed-bt-discover-list");
+  const actions = $("cardmed-bt-discover-actions");
+  if (!list) return;
+  const items = cardmedBtDiscoveredDevices.filter((d) => !d.connected);
+  if (!items.length) {
+    list.innerHTML = "<li class='empty-item'>Nada en el último escaneo</li>";
+    actions?.classList.add("hidden");
+    cardmedBtSelectedDiscoverMac = null;
+    return;
+  }
+  list.innerHTML = items
+    .map((d) => {
+      const label = d.label || d.display_name || d.name || d.mac_address;
+      const selected = d.mac_address === cardmedBtSelectedDiscoverMac ? " selected" : "";
+      const tag = cardmedLooksLike(d) ? "CardMed" : "BT";
+      return `<li class="selectable bt-mic-card${selected}" data-mac="${btEscape(d.mac_address)}">
+        <div class="bt-mic-card-body"><div class="name">${btEscape(label)}</div>
+        <div class="mac">${btEscape(d.mac_address)}</div>
+        <span class="device-badge">${tag}</span></div></li>`;
+    })
+    .join("");
+  list.querySelectorAll("li.selectable").forEach((li) => {
+    li.addEventListener("click", () => {
+      cardmedBtSelectedDiscoverMac = li.dataset.mac;
+      renderCardmedBtDiscoverList();
+      actions?.classList.remove("hidden");
+    });
+  });
+  actions?.classList.toggle("hidden", !cardmedBtSelectedDiscoverMac);
+}
+
+function renderCardmedBtPaired(mics) {
+  const list = $("cardmed-bt-list");
+  const empty = $("cardmed-bt-empty");
+  const banner = $("cardmed-device-status");
+  if (!list) return;
+  const items = (mics || []).filter((m) => m.paired && (cardmedLooksLike(m) || cardmedBtSelectedPairedMac === m.mac_address));
+  list.innerHTML = "";
+  if (!items.length) {
+    empty?.classList.remove("hidden");
+    banner?.classList.add("hidden");
+    cardmedBtSelectedPairedMac = null;
+    return;
+  }
+  empty?.classList.add("hidden");
+  if (!cardmedBtSelectedPairedMac) {
+    cardmedBtSelectedPairedMac = items.find((m) => m.connected)?.mac_address || items[0].mac_address;
+  }
+  const online = items.some((d) => d.connected);
+  if (banner) {
+    banner.classList.remove("hidden");
+    banner.className = `status-banner card-inset ${online ? "ok" : "warn"}`;
+    banner.textContent = online
+      ? "CardMed conectado por Bluetooth."
+      : "CardMed emparejado pero desconectado.";
+  }
+  for (const d of items) {
+    const li = document.createElement("li");
+    const selected = d.mac_address === cardmedBtSelectedPairedMac ? " selected" : "";
+    li.className = `selectable bt-mic-card${d.connected ? " online" : ""}${selected}`;
+    li.dataset.mac = d.mac_address;
+    const label = d.label || d.display_name || d.device_name || d.mac_address;
+    li.innerHTML = `
+      <div class="bt-mic-card-body">
+        <div class="name">${btEscape(label)}</div>
+        <div class="mac">${btEscape(d.mac_address)}</div>
+        <span class="device-badge">${d.connected ? "Conectado" : "Desconectado"}</span>
+      </div>`;
+    li.addEventListener("click", () => {
+      cardmedBtSelectedPairedMac = d.mac_address;
+      renderCardmedBtPaired(mics);
+    });
+    list.appendChild(li);
+  }
+}
+
 async function loadCardmedTab(options = {}) {
-  const [wifiClients, registered] = await Promise.all([
-    api("/api/v1/wifi/ap-clients", options),
+  const [btStatus, registered] = await Promise.all([
+    api("/api/v1/bluetooth/status", options),
     api("/api/v1/cardmed/status", options),
   ]);
-  renderWifiClientList($("cardmed-list"), $("cardmed-empty"), wifiClients.cardmed || []);
-  renderWifiClientList($("cardmed-other-list"), $("cardmed-other-empty"), wifiClients.other || []);
+  renderCardmedBtPaired(btStatus.mics || []);
   const regEl = $("cardmed-registered");
   if (regEl) {
     const devices = registered.devices || [];
     if (!devices.length) {
-      regEl.innerHTML = "<div><span>Estado</span><span>Sin registros</span></div>";
+      regEl.innerHTML = "<div><span>Registro local</span><span>Sin dispositivos API</span></div>";
     } else {
       regEl.innerHTML = devices
         .map(
           (d) =>
-            `<div><span>${d.device_name || d.device_id}</span><span>${d.online ? "En línea" : "Inactivo"} · ${d.mac_address || "—"}</span></div>`,
+            `<div><span>${btEscape(d.device_name || d.device_id)}</span><span>${d.online ? "En línea" : "Inactivo"} · ${btEscape(d.mac_address || "—")}</span></div>`,
         )
         .join("");
     }
   }
   renderCardmedPlatformStatus(registered.platform);
+  const b = registered.platform?.binding;
+  if (b?.public_id && $("cardmed-public-id")) $("cardmed-public-id").value = b.public_id;
+  if (b?.device_number != null && $("cardmed-device-number")) $("cardmed-device-number").value = b.device_number;
+  const apiBase = registered.platform?.api_base || "";
+  if ($("cardmed-api-base")) $("cardmed-api-base").value = apiBase;
+  if (regEl) {
+    regEl.classList.toggle("hidden", !(registered.devices || []).length);
+  }
 }
+
+let cardmedQrPayload = null;
+let cardmedQrMediaStream = null;
+let cardmedQrCaptureBlob = null;
+
+function parseCardmedDevQr(text) {
+  const s = (text || "").trim();
+  if (!s.startsWith("cardmed:dev:")) return null;
+  const body = s.slice("cardmed:dev:".length);
+  const parts = body.split(":");
+  if (parts.length < 4) return null;
+  const ts = parts[parts.length - 1];
+  const token = parts[parts.length - 2];
+  const num = parts[parts.length - 3];
+  const public_id = parts.slice(0, -3).join(":");
+  const device_number = Number(num);
+  if (!public_id || !token || Number.isNaN(device_number)) return null;
+  return { public_id, device_number, device_token: token, timestamp_ms: ts, raw: s };
+}
+
+function fillCardmedQrFields(parsed) {
+  if (!parsed) return;
+  $("cardmed-qr-input").value = parsed.raw;
+  $("cardmed-public-id").value = parsed.public_id;
+  $("cardmed-device-number").value = String(parsed.device_number);
+  $("cardmed-device-token").value = parsed.device_token;
+}
+
+async function stopCardmedQrStream() {
+  if (cardmedQrMediaStream) {
+    cardmedQrMediaStream.getTracks().forEach((t) => t.stop());
+    cardmedQrMediaStream = null;
+  }
+  const video = $("cardmed-qr-video");
+  if (video) {
+    video.srcObject = null;
+    video.classList.add("hidden");
+  }
+}
+
+function closeCardmedQrModal() {
+  $("cardmed-qr-modal")?.classList.add("hidden");
+  stopCardmedQrStream();
+  cardmedQrPayload = null;
+  cardmedQrCaptureBlob = null;
+  $("cardmed-qr-detect")?.setAttribute("disabled", "disabled");
+  $("cardmed-qr-apply")?.setAttribute("disabled", "disabled");
+  $("cardmed-qr-save-bind")?.setAttribute("disabled", "disabled");
+}
+
+async function populateCardmedQrCameras() {
+  const select = $("cardmed-qr-cam-select");
+  if (!select) return;
+  select.innerHTML = "";
+  const add = (id, label) => {
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = label;
+    select.appendChild(opt);
+  };
+  add("oak", "OAK / sesión Camera AI (snapshot nodo)");
+  try {
+    const cam = await api("/api/v1/camera/status", { silent: true });
+    for (const d of cam.available_devices || []) {
+      add(`oak:${d.device_id}`, `OAK · ${d.name || d.device_id}`);
+    }
+  } catch {
+    /* ignore */
+  }
+  if (navigator.mediaDevices?.enumerateDevices) {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    devs
+      .filter((d) => d.kind === "videoinput")
+      .forEach((d, i) => add(`browser:${d.deviceId}`, d.label || `Cámara web ${i + 1}`));
+  }
+}
+
+async function openCardmedQrModal() {
+  $("cardmed-qr-modal")?.classList.remove("hidden");
+  $("cardmed-qr-parsed")?.classList.add("hidden");
+  $("cardmed-qr-still")?.classList.add("hidden");
+  $("cardmed-qr-preview-ph")?.classList.remove("hidden");
+  await populateCardmedQrCameras();
+  await stopCardmedQrStream();
+  const sel = $("cardmed-qr-cam-select")?.value || "oak";
+  if (sel.startsWith("browser:")) {
+    const deviceId = sel.slice("browser:".length);
+    try {
+      cardmedQrMediaStream = await navigator.mediaDevices.getUserMedia({
+        video: deviceId ? { deviceId: { exact: deviceId } } : true,
+      });
+      const video = $("cardmed-qr-video");
+      video.srcObject = cardmedQrMediaStream;
+      video.classList.remove("hidden");
+      $("cardmed-qr-preview-ph")?.classList.add("hidden");
+      await video.play();
+    } catch (err) {
+      showToast(err.message || "No se pudo abrir la cámara web", "error");
+    }
+  }
+}
+
+$("cardmed-api-url-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const api_base = $("cardmed-api-base")?.value?.trim();
+  if (!api_base) return showToast("URL vacía", "error");
+  try {
+    await api("/api/v1/cardmed/platform/settings", {
+      method: "PATCH",
+      body: JSON.stringify({ api_base }),
+      successMessage: "URL CardMed guardada",
+    });
+    await loadCardmedTab({ silent: true });
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("cardmed-api-test")?.addEventListener("click", async () => {
+  const api_base = $("cardmed-api-base")?.value?.trim();
+  const out = $("cardmed-api-test-result");
+  try {
+    const r = await api("/api/v1/cardmed/platform/api-test", {
+      method: "POST",
+      body: JSON.stringify({ api_base: api_base || undefined }),
+    });
+    if (out) {
+      out.textContent = JSON.stringify(r, null, 2);
+      out.classList.remove("hidden");
+    }
+    showToast(r.ok ? "Backend responde JSON" : r.error || "Sin respuesta", r.ok ? "ok" : "error");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("cardmed-manual-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const public_id = $("cardmed-public-id")?.value?.trim();
+  const device_number = Number($("cardmed-device-number")?.value);
+  const device_token = $("cardmed-device-token")?.value?.trim();
+  if (!public_id || !device_token || Number.isNaN(device_number)) {
+    return showToast("Completa identificador, número y token", "error");
+  }
+  try {
+    await api("/api/v1/cardmed/platform/bind-manual", {
+      method: "POST",
+      body: JSON.stringify({ public_id, device_number, device_token }),
+      successMessage: "Credenciales CardMed guardadas",
+    });
+    $("cardmed-device-token").value = "";
+    await loadCardmedTab({ silent: true });
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("cardmed-bt-discoverable-on")?.addEventListener("click", async () => {
+  await api("/api/v1/bluetooth/adapter/discoverable", {
+    method: "POST",
+    body: JSON.stringify({ enabled: true }),
+    successMessage: "Nodo visible para emparejar CardMed",
+  });
+});
+
+$("cardmed-bt-discoverable-off")?.addEventListener("click", async () => {
+  await api("/api/v1/bluetooth/adapter/discoverable", {
+    method: "POST",
+    body: JSON.stringify({ enabled: false }),
+    successMessage: "Modo visible desactivado",
+  });
+});
+
+$("cardmed-bt-scan")?.addEventListener("click", async () => {
+  const progress = $("cardmed-bt-scan-progress");
+  progress?.classList.remove("hidden");
+  try {
+    const r = await api("/api/v1/bluetooth/discover", { silent: true });
+    const devices = r.devices || [];
+    cardmedBtDiscoveredDevices = devices.filter((d) => cardmedLooksLike(d));
+    if (!cardmedBtDiscoveredDevices.length) {
+      cardmedBtDiscoveredDevices = devices;
+      showToast("No hay nombre «cardmed» — mostrando todos los dispositivos", "ok");
+    }
+    cardmedBtSelectedDiscoverMac = null;
+    renderCardmedBtDiscoverList();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    progress?.classList.add("hidden");
+  }
+});
+
+$("cardmed-bt-connect")?.addEventListener("click", async () => {
+  if (!cardmedBtSelectedDiscoverMac) return;
+  const device = cardmedBtDiscoveredDevices.find((d) => d.mac_address === cardmedBtSelectedDiscoverMac);
+  const progress = $("cardmed-bt-connect-progress");
+  progress?.classList.remove("hidden");
+  try {
+    await api("/api/v1/bluetooth/connect", {
+      method: "POST",
+      body: JSON.stringify({
+        mac_address: cardmedBtSelectedDiscoverMac,
+        device_name: device?.name || device?.label || "CardMed",
+      }),
+      successMessage: "CardMed emparejado",
+    });
+    cardmedBtSelectedDiscoverMac = null;
+    await loadCardmedTab({ silent: true });
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    progress?.classList.add("hidden");
+  }
+});
+
+$("cardmed-bt-disconnect")?.addEventListener("click", async () => {
+  if (!cardmedBtSelectedPairedMac) return showToast("Selecciona el CardMed emparejado", "error");
+  try {
+    await api("/api/v1/bluetooth/disconnect", {
+      method: "POST",
+      body: JSON.stringify({ mac_address: cardmedBtSelectedPairedMac }),
+      successMessage: "CardMed desconectado",
+    });
+    await loadCardmedTab({ silent: true });
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("cardmed-bt-unpair")?.addEventListener("click", async () => {
+  if (!cardmedBtSelectedPairedMac) return showToast("Selecciona el CardMed emparejado", "error");
+  if (!confirm("¿Desvincular este CardMed del nodo?")) return;
+  try {
+    await api("/api/v1/bluetooth/unpair", {
+      method: "POST",
+      body: JSON.stringify({ mac_address: cardmedBtSelectedPairedMac }),
+      successMessage: "CardMed desvinculado",
+    });
+    cardmedBtSelectedPairedMac = null;
+    await loadCardmedTab({ silent: true });
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("cardmed-bt-check")?.addEventListener("click", async () => {
+  try {
+    const probe = await probeBluetoothState({ silent: true });
+    await loadCardmedTab({ silent: true });
+    const n = probe ? countBtMicsLinked(probe) : 0;
+    showToast(n ? "Dispositivo CardMed conectado por BT" : "Sin CardMed conectado por BT", n ? "ok" : "error");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("cardmed-qr-open-modal")?.addEventListener("click", () => openCardmedQrModal());
+$("cardmed-qr-close")?.addEventListener("click", () => closeCardmedQrModal());
+$("cardmed-qr-modal")?.addEventListener("click", (e) => {
+  if (e.target?.id === "cardmed-qr-modal") closeCardmedQrModal();
+});
+
+$("cardmed-qr-cam-select")?.addEventListener("change", async () => {
+  await stopCardmedQrStream();
+  $("cardmed-qr-still")?.classList.add("hidden");
+  $("cardmed-qr-preview-ph")?.classList.remove("hidden");
+  const sel = $("cardmed-qr-cam-select")?.value || "oak";
+  if (sel.startsWith("browser:")) {
+    const deviceId = sel.slice("browser:".length);
+    try {
+      cardmedQrMediaStream = await navigator.mediaDevices.getUserMedia({
+        video: deviceId ? { deviceId: { exact: deviceId } } : true,
+      });
+      const video = $("cardmed-qr-video");
+      video.srcObject = cardmedQrMediaStream;
+      video.classList.remove("hidden");
+      $("cardmed-qr-preview-ph")?.classList.add("hidden");
+      await video.play();
+    } catch (err) {
+      showToast(err.message || "No se pudo abrir la cámara web", "error");
+    }
+  }
+});
+
+async function cardmedQrCaptureBitmap() {
+  const sel = $("cardmed-qr-cam-select")?.value || "oak";
+  if (sel.startsWith("browser:")) {
+    const video = $("cardmed-qr-video");
+    if (!video?.videoWidth) throw new Error("La cámara web no tiene imagen");
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    const img = $("cardmed-qr-still");
+    img.src = canvas.toDataURL("image/jpeg");
+    img.classList.remove("hidden");
+    $("cardmed-qr-preview-ph")?.classList.add("hidden");
+    cardmedQrCaptureBlob = await new Promise((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("No se pudo crear imagen"))), "image/jpeg", 0.92);
+    });
+    return createImageBitmap(canvas);
+  }
+  const res = await apiRequest("/api/v1/camera/snapshot?stream=rgb", {
+    method: "POST",
+    jsonBody: false,
+    silent: true,
+  });
+  const blob = await res.blob();
+  cardmedQrCaptureBlob = blob;
+  const img = $("cardmed-qr-still");
+  img.src = URL.createObjectURL(blob);
+  img.classList.remove("hidden");
+  $("cardmed-qr-preview-ph")?.classList.add("hidden");
+  return createImageBitmap(blob);
+}
+
+$("cardmed-qr-snapshot")?.addEventListener("click", async () => {
+  try {
+    await cardmedQrCaptureBitmap();
+    $("cardmed-qr-detect")?.removeAttribute("disabled");
+    showToast("Frame capturado — pulsa Leer QR", "ok");
+  } catch (err) {
+    showToast(err.message || "Error al capturar", "error");
+  }
+});
+
+function applyCardmedQrDecodeResult(r) {
+  const p = r?.parsed;
+  const raw = r?.qr_text || "";
+  if (!raw) throw new Error("Respuesta sin QR");
+  cardmedQrPayload = p
+    ? {
+        public_id: p.public_id,
+        device_number: p.device_number,
+        device_token: p.device_token,
+        timestamp_ms: p.timestamp_ms,
+        raw,
+      }
+    : parseCardmedDevQr(raw) || { raw };
+  const pre = $("cardmed-qr-parsed");
+  pre.textContent = JSON.stringify(cardmedQrPayload, null, 2);
+  pre.classList.remove("hidden");
+  $("cardmed-qr-apply")?.removeAttribute("disabled");
+  $("cardmed-qr-save-bind")?.removeAttribute("disabled");
+}
+
+async function cardmedQrDetectOnServer(blob) {
+  const fd = new FormData();
+  fd.append("file", blob, "qr-capture.jpg");
+  const res = await apiRequest("/api/v1/cardmed/platform/qr-decode", {
+    method: "POST",
+    body: fd,
+    jsonBody: false,
+    silent: true,
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const err = await res.json();
+      detail = err.detail || detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return res.json();
+}
+
+async function cardmedQrDetectInBrowser(still) {
+  if (!window.BarcodeDetector) return null;
+  const bitmap = await createImageBitmap(still);
+  const detector = new BarcodeDetector({ formats: ["qr_code"] });
+  const codes = await detector.detect(bitmap);
+  if (!codes.length) return null;
+  const parsed = parseCardmedDevQr(codes[0].rawValue);
+  return parsed ? { qr_text: parsed.raw, parsed: { ...parsed, kind: "device" } } : { qr_text: codes[0].rawValue };
+}
+
+$("cardmed-qr-detect")?.addEventListener("click", async () => {
+  const still = $("cardmed-qr-still");
+  if (!still?.src || still.classList.contains("hidden")) {
+    return showToast("Captura un frame primero", "error");
+  }
+  $("cardmed-qr-detect")?.setAttribute("disabled", "disabled");
+  try {
+    let result = null;
+    if (cardmedQrCaptureBlob) {
+      result = await cardmedQrDetectOnServer(cardmedQrCaptureBlob);
+      showToast("QR leído en el nodo (servidor)", "ok");
+    } else {
+      try {
+        result = await cardmedQrDetectInBrowser(still);
+      } catch {
+        result = null;
+      }
+      if (!result) {
+        const resp = await fetch(still.src);
+        const blob = await resp.blob();
+        result = await cardmedQrDetectOnServer(blob);
+        showToast("QR leído en el nodo (servidor)", "ok");
+      } else {
+        showToast("QR leído en el navegador", "ok");
+      }
+    }
+    applyCardmedQrDecodeResult(result);
+  } catch (err) {
+    showToast(err.message || "No se pudo leer el QR", "error");
+  } finally {
+    $("cardmed-qr-detect")?.removeAttribute("disabled");
+  }
+});
+
+$("cardmed-qr-apply")?.addEventListener("click", () => {
+  if (!cardmedQrPayload) return;
+  fillCardmedQrFields(cardmedQrPayload);
+  closeCardmedQrModal();
+  showTab("cardmed");
+  showToast("Campos rellenados — guarda credenciales en Backend", "ok");
+});
+
+$("cardmed-qr-save-bind")?.addEventListener("click", async () => {
+  if (!cardmedQrPayload?.raw) return;
+  try {
+    await api("/api/v1/cardmed/platform/bind", {
+      method: "POST",
+      body: JSON.stringify({ qr_text: cardmedQrPayload.raw }),
+      successMessage: "Binding desde QR guardado",
+    });
+    closeCardmedQrModal();
+    await loadCardmedTab({ silent: true });
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
 
 $("cardmed-bind-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2306,6 +3058,267 @@ $("test-backend-check")?.addEventListener("click", async () => {
   }
 });
 
+let btdevDiscoveredDevices = [];
+let btdevStatusCache = null;
+
+function renderBtdevAdapterStatus(status) {
+  const el = $("btdev-adapter-status");
+  if (!el || !status) return;
+  const rows = [
+    ["Interfaz", status.adapter || "—"],
+    ["MAC adaptador", status.adapter_mac || "—"],
+    ["Estado", status.adapter_state || "—"],
+    ["Encendido", status.powered ? "Sí" : "No"],
+    ["Mock", status.mock ? "Sí (simulación)" : "No"],
+    ["Emparejados (total)", String((status.mics || []).filter((m) => m.paired).length)],
+  ];
+  if (status.error) rows.push(["Error", status.error]);
+  el.innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><span>${btEscape(v)}</span></div>`).join("");
+}
+
+function renderBtdevDiscovered() {
+  const list = $("btdev-discovered-list");
+  if (!list) return;
+  if (!btdevDiscoveredDevices.length) {
+    list.innerHTML = "<li class='empty-item'>Pulsa «Escanear dispositivos» para listar hardware cercano</li>";
+    return;
+  }
+  list.innerHTML = btdevDiscoveredDevices
+    .map((d) => {
+      const label = d.label || d.display_name || d.name || d.mac_address;
+      return `<li class="bt-mic-card">
+        <div class="bt-mic-card-body"><div class="name">${btEscape(label)}</div>
+        <div class="mac">${btEscape(d.mac_address)}${d.rssi != null ? ` · ${d.rssi} dBm` : ""} · ${d.paired ? "emparejado" : "nuevo"}</div></div></li>`;
+    })
+    .join("");
+}
+
+async function loadBtDevicesTab(options = {}) {
+  btdevStatusCache = await api("/api/v1/bluetooth/status", options);
+  renderBtdevAdapterStatus(btdevStatusCache);
+  renderBtdevDiscovered();
+}
+
+$("btdev-refresh")?.addEventListener("click", () => loadBtDevicesTab());
+
+$("btdev-power-on")?.addEventListener("click", async () => {
+  btdevStatusCache = await api("/api/v1/bluetooth/adapter/power", {
+    method: "POST",
+    body: JSON.stringify({ enabled: true }),
+    successMessage: "Bluetooth encendido",
+  });
+  renderBtdevAdapterStatus(btdevStatusCache);
+});
+
+$("btdev-power-off")?.addEventListener("click", async () => {
+  btdevStatusCache = await api("/api/v1/bluetooth/adapter/power", {
+    method: "POST",
+    body: JSON.stringify({ enabled: false }),
+    successMessage: "Bluetooth apagado",
+  });
+  renderBtdevAdapterStatus(btdevStatusCache);
+});
+
+$("btdev-discover")?.addEventListener("click", async () => {
+  const progress = $("btdev-scan-progress");
+  progress?.classList.remove("hidden");
+  try {
+    const r = await api("/api/v1/bluetooth/discover", { silent: true });
+    btdevDiscoveredDevices = r.devices || [];
+    renderBtdevDiscovered();
+    showToast(`${btdevDiscoveredDevices.length} dispositivo(s) en alcance`, "ok");
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    progress?.classList.add("hidden");
+  }
+});
+
+async function patchAccessSsh(enabled) {
+  const data = await api("/api/v1/access/ssh", {
+    method: "PATCH",
+    body: JSON.stringify({ enabled }),
+    successMessage: enabled ? "SSH activado" : "SSH desactivado",
+  });
+  renderAccessSsh(data);
+  renderAccessPorts(data);
+  return data;
+}
+
+function renderAccessSsh(data) {
+  const svc = $("access-ssh-status");
+  const detail = $("access-ssh-detail");
+  const startBtn = $("access-ssh-start");
+  const stopBtn = $("access-ssh-stop");
+  const active = data.sshd_active;
+  const portOpen = Boolean(data.ssh_port_listening || data.any_open);
+  const unit = data.ssh_unit || "ssh.service";
+  const running = active === true || portOpen;
+  if (svc) {
+    svc.className = `status-banner card-inset ${running ? "ok" : "warn"}`;
+    svc.textContent = running
+      ? portOpen
+        ? `SSH accesible — puerto 22 en escucha`
+        : "Servicio SSH activo (systemd)"
+      : "SSH no accesible — servicio parado y puerto 22 cerrado";
+  }
+  if (detail) {
+    const parts = [
+      data.has_systemctl ? `Unidad: ${unit}` : "Sin systemctl",
+      portOpen ? "Puerto 22: en escucha" : "Puerto 22: sin escucha",
+      active === null ? "Estado systemd: desconocido" : active ? "Estado systemd: activo" : "Estado systemd: parado",
+    ];
+    if (data.ssh_enabled === false) parts.push("Preferencia guardada: SSH desactivado");
+    detail.textContent = parts.join(" · ");
+  }
+  if (startBtn) startBtn.disabled = running;
+  if (stopBtn) stopBtn.disabled = !running;
+}
+
+function portRowStatus(p) {
+  const listening = Boolean(p.listening || p.open);
+  const allowed = p.allowed_inbound !== false;
+  if (listening) return "En escucha";
+  if (p.configured_only && allowed) return "Permitido (solo firewall)";
+  if (!allowed) return "Bloqueado (firewall)";
+  return "Sin escucha";
+}
+
+function renderAccessPorts(data) {
+  const tbody = $("access-ports-body");
+  if (!tbody) return;
+  const rows = data.ports || [];
+  tbody.innerHTML = rows.length
+    ? rows
+        .map((p) => {
+          const allowed = p.allowed_inbound !== false;
+          const addrs = (p.addresses || []).slice(0, 2).join(", ") || "—";
+          const label = p.label ? btEscape(p.label) : p.port === 22 || p.port === 2222 ? "SSH" : "";
+          return `<tr data-port="${p.port}">
+            <td class="access-port-num">:${p.port}</td>
+            <td>${label || "—"}</td>
+            <td>${portRowStatus(p)}</td>
+            <td class="hint sm">${btEscape(addrs)}</td>
+            <td class="access-port-actions">
+              <button type="button" class="btn sm secondary access-port-allow" data-port="${p.port}" ${allowed ? "disabled" : ""}>Abrir</button>
+              <button type="button" class="btn sm ghost access-port-deny" data-port="${p.port}" ${!allowed ? "disabled" : ""}>Cerrar</button>
+            </td>
+          </tr>`;
+        })
+        .join("")
+    : "<tr><td colspan=\"5\" class='empty-item'>Sin puertos TCP en escucha — pulsa Actualizar</td></tr>";
+}
+
+function renderAccessUfw(data) {
+  const el = $("access-ufw-banner");
+  if (!el) return;
+  const u = data.ufw || {};
+  if (!u.installed) {
+    el.classList.remove("hidden");
+    el.className = "status-banner card-inset warn";
+    el.textContent =
+      "Sin ufw en el equipo: solo verás puertos en escucha; «Permitir en firewall» no podrá ejecutar sudo ufw allow.";
+    return;
+  }
+  el.classList.remove("hidden");
+  el.className = `status-banner card-inset ${u.active ? "ok" : "warn"}`;
+  el.textContent = u.active
+    ? `Firewall ufw activo — Abrir/Cerrar ejecuta «sudo ufw allow/deny <puerto>/tcp»`
+    : `ufw instalado pero inactivo (${u.status_text || "activa con: sudo ufw enable"})`;
+}
+
+async function loadAccessTab(options = {}) {
+  const data = await api("/api/v1/access/status", options);
+  renderAccessSsh(data);
+  renderAccessUfw(data);
+  renderAccessPorts(data);
+}
+
+$("access-refresh")?.addEventListener("click", async () => {
+  try {
+    const data = await api("/api/v1/access/ports/refresh", {
+      method: "POST",
+      body: "{}",
+      successMessage: "Puertos actualizados",
+    });
+    renderAccessSsh(data);
+    renderAccessUfw(data);
+    renderAccessPorts(data);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+function accessPortApplyToast(data) {
+  const apply = data.apply;
+  if (!apply) return;
+  if (apply.applied) {
+    const cmd = apply.command || apply.ufw?.command;
+    if (cmd) showToast(`Aplicado: ${cmd}`, "ok");
+    return;
+  }
+  if (apply.detail) showToast(apply.detail, "error");
+}
+
+$("access-ssh-start")?.addEventListener("click", async () => {
+  try {
+    await patchAccessSsh(true);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("access-ssh-stop")?.addEventListener("click", async () => {
+  if (!confirm("¿Parar SSH en el dispositivo? Perderás acceso remoto hasta reactivarlo desde consola o el portal.")) return;
+  try {
+    await patchAccessSsh(false);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("access-port-add-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const port = Number($("access-port-new")?.value);
+  const label = $("access-port-label")?.value?.trim() || undefined;
+  if (!port || port < 1 || port > 65535) return showToast("Puerto inválido", "error");
+  try {
+    const data = await api("/api/v1/access/ports", {
+      method: "PATCH",
+      body: JSON.stringify({ port, allowed: true, label }),
+      successMessage: `Puerto ${port} permitido en firewall`,
+    });
+    renderAccessUfw(data);
+    renderAccessPorts(data);
+    $("access-port-new").value = "";
+    $("access-port-label").value = "";
+    accessPortApplyToast(data);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("access-ports-body")?.addEventListener("click", async (e) => {
+  const allowBtn = e.target.closest(".access-port-allow");
+  const denyBtn = e.target.closest(".access-port-deny");
+  const port = Number(allowBtn?.dataset.port || denyBtn?.dataset.port);
+  if (!port || Number.isNaN(port)) return;
+  const allowed = Boolean(allowBtn);
+  try {
+    const data = await api("/api/v1/access/ports", {
+      method: "PATCH",
+      body: JSON.stringify({ port, allowed }),
+      successMessage: allowed ? `Puerto ${port} abierto (política)` : `Puerto ${port} cerrado (política)`,
+    });
+    renderAccessSsh(data);
+    renderAccessUfw(data);
+    renderAccessPorts(data);
+    accessPortApplyToast(data);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
 if (localStorage.getItem(TOKEN_KEY)) {
   $("login-screen").classList.add("hidden");
   $("app").classList.remove("hidden");
@@ -2316,6 +3329,7 @@ initTheme();
 initSubtabs("camera-subtabs");
 initSubtabs("monitoring-subtabs");
 initSubtabs("mqtt-subtabs");
+initSubtabs("cardmed-subtabs");
 initMonitoringExportPanel();
 initPoseEstimatorPicker();
 initLandmarkPresets();

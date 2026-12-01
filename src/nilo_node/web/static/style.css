@@ -149,6 +149,14 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
   background: var(--accent-glow); color: var(--text);
 }
 .nav-item.active { color: var(--accent); font-weight: 600; }
+.nav-item.nav-resumen {
+  border: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.nav-item.nav-resumen.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
 
 .sidebar-foot { margin-top: auto; padding: 0.5rem; }
 .sidebar-foot small { display: block; color: var(--muted); font-size: 0.72rem; word-break: break-all; margin-bottom: 0.5rem; }
@@ -505,6 +513,15 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
 
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
 
+.cam-status-panel-with-action {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem;
+  justify-content: space-between;
+}
+.cam-status-panel-with-action .cam-status-copy { flex: 1; min-width: 200px; }
+.cam-ai-kicker { margin: 0 0 0.35rem; }
+.cam-probe-message { margin: 0.5rem 0 0; line-height: 1.4; }
+.cam-refresh-btn { flex-shrink: 0; align-self: center; }
+
 .cam-status-panel {
   display: flex; align-items: center; gap: 1rem;
   padding: 1rem; margin-bottom: 0.75rem;
@@ -835,4 +852,158 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
   .sidebar-foot { display: none; }
   .topbar-actions .btn.ghost.hide-mobile-label { font-size: 0; padding-inline: 0.65rem; }
   .topbar-actions .btn.ghost.hide-mobile-label::before { content: "⎋"; font-size: 1rem; }
+}
+
+.portal-stack { display: flex; flex-direction: column; gap: 1.35rem; }
+.portal-zone { padding: 1.35rem 1.5rem; }
+.card-spacious { padding: 1.35rem 1.5rem; }
+.portal-zone-head {
+  display: flex; gap: 1rem; align-items: flex-start; margin-bottom: 1.25rem;
+}
+.portal-zone-head.compact { margin-bottom: 0.85rem; }
+.portal-zone-head-flex {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex: 1;
+}
+.portal-zone-icon {
+  width: 2.5rem; height: 2.5rem; border-radius: 12px; display: grid; place-items: center;
+  font-size: 1.2rem; background: var(--accent-glow); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  flex-shrink: 0;
+}
+.portal-zone-icon.muted-icon { background: var(--bg-elevated); opacity: 0.85; }
+.portal-zone-accent {
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+}
+.zone-lead { margin: 0.35rem 0 0; max-width: 52rem; line-height: 1.45; }
+.portal-kicker {
+  margin: 0 0 0.85rem; font-size: 0.72rem; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--accent); font-weight: 700;
+}
+.card-inset {
+  margin-top: 1rem; padding: 1rem 1.1rem; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--bg-elevated);
+}
+.subtle-kv { margin-top: 1.25rem; }
+.cardmed-cred-grid { gap: 1rem; margin-top: 1rem; }
+.cardmed-api-actions { margin-top: 1rem; }
+.wrap-row { flex-wrap: wrap; gap: 0.5rem; }
+.linkish {
+  border: none; background: none; padding: 0; color: var(--accent);
+  font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline;
+}
+
+.device-list-spacious { display: flex; flex-direction: column; gap: 0.65rem; margin-top: 1rem; }
+.device-list-spacious li { margin: 0; }
+.bt-mic-card {
+  border: 2px solid var(--border); border-radius: 14px; padding: 0.95rem 1.1rem;
+  background: var(--bg-elevated);
+}
+.bt-mic-card.online, .bt-mic-card.selected {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+  background: color-mix(in srgb, var(--success) 5%, var(--bg-elevated));
+}
+.bt-mic-card-body { display: flex; flex-direction: column; gap: 0.35rem; }
+.bt-mic-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.25rem; }
+.bt-audio-grid { margin-top: 0.5rem; }
+.bt-mic-detail { margin-top: 1rem; border-width: 2px; border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.btdev-power-row { flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.btdev-kv { margin-bottom: 0.5rem; }
+
+.cam-record-toggles-top {
+  margin: 1rem 0 1.25rem; display: grid; gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+.toggle-card-wide { padding: 0.85rem 1rem; border-radius: 12px; border: 2px solid var(--border); background: var(--bg-elevated); }
+
+.mon-overview { margin-bottom: 1rem; padding: 1.25rem 1.35rem; }
+.mon-overview-grid {
+  display: grid; gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.mon-illus-pill {
+  padding: 0.85rem 1rem; border-radius: 14px; border: 2px solid var(--border);
+  background: var(--bg-elevated); display: flex; flex-direction: column; gap: 0.2rem;
+}
+.mon-illus-pill[data-state="on"] {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+  background: color-mix(in srgb, var(--success) 7%, var(--bg-elevated));
+}
+.mon-pill-icon { font-size: 1.1rem; opacity: 0.8; }
+.mon-pill-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.mon-illus-pill strong { font-size: 1rem; }
+.mon-overview-hint { margin: 1rem 0 0; }
+
+.ssh-port-grid {
+  display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  margin: 1rem 0;
+}
+.ssh-port-card {
+  padding: 1rem; border-radius: 12px; border: 2px solid var(--border);
+  display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-start;
+}
+.ssh-port-card[data-open="1"] {
+  border-color: color-mix(in srgb, var(--success) 40%, var(--border));
+  background: color-mix(in srgb, var(--success) 6%, var(--bg-elevated));
+}
+.ssh-port-num { font-family: ui-monospace, monospace; font-size: 0.9rem; color: var(--muted); }
+
+.toggle-row {
+  display: flex; align-items: center; gap: 0.75rem; margin: 1rem 0;
+  font-weight: 500;
+}
+.access-ssh-toggle input { width: 1.1rem; height: 1.1rem; }
+.access-ports-wrap { overflow-x: auto; margin: 1rem 0; }
+.access-ports-table {
+  width: 100%; border-collapse: collapse; font-size: 0.9rem;
+}
+.access-ports-table th,
+.access-ports-table td {
+  padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--border); text-align: left;
+}
+.access-port-num { font-family: ui-monospace, monospace; font-weight: 600; }
+.access-port-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.access-ssh-detail { margin: 0.5rem 0 1rem; line-height: 1.45; }
+.access-ssh-actions { margin-top: 0.75rem; }
+.inline-form.access-port-add {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+.inline-form.access-port-add .portal-kicker { grid-column: 1 / -1; margin: 0; }
+
+.export-datalake-panel { margin: 1.25rem 0; }
+.export-datalake-panel .datalake-form {
+  display: grid; gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  align-items: end;
+}
+.export-datalake-panel .btn-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.cardmed-intro {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+.cardmed-device-columns { gap: 1.25rem; margin-top: 1rem; }
+.cardmed-device-col { min-height: 220px; }
+.cardmed-device-col h4 { margin: 0 0 0.75rem; font-size: 0.95rem; }
+
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 200;
+  background: rgba(8, 12, 18, 0.72);
+  display: grid; place-items: center; padding: 1.25rem;
+  backdrop-filter: blur(4px);
+}
+.modal-card {
+  width: min(520px, 100%); max-height: 92vh; overflow: auto;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px); padding: 1.25rem 1.35rem;
+  box-shadow: var(--shadow);
+}
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; }
+.modal-head h3 { margin: 0; font-size: 1.1rem; }
+.cardmed-qr-preview { max-height: 280px; aspect-ratio: 4/3; }
+.cardmed-qr-preview video, .cardmed-qr-preview img {
+  width: 100%; height: 100%; object-fit: contain; display: block;
 }

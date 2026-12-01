@@ -9,6 +9,7 @@ import pytest
 from nilo_node.cardmed.binding_store import CardmedBinding, CardmedBindingStore
 from nilo_node.cardmed.platform_client import CardmedPlatformClient
 from nilo_node.cardmed.platform_service import CardmedPlatformService
+from nilo_node.cardmed.qr_image_decode import decode_qr_from_image
 from nilo_node.cardmed.qr_parser import parse_cardmed_qr
 from nilo_node.config.models import CardmedConfig
 
@@ -18,6 +19,13 @@ def test_parse_qr_config():
     assert p.kind == "config"
     assert p.public_id.startswith("a1b2")
     assert p.device_token is None
+
+
+def test_decode_qr_from_image_invalid():
+    from nilo_node.cardmed.qr_image_decode import QrImageDecodeError
+
+    with pytest.raises(QrImageDecodeError, match="vacía"):
+        decode_qr_from_image(b"")
 
 
 def test_parse_qr_device():
