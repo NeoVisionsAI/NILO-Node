@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from nilo_node import __version__
+from nilo_node.api.routers.audio import create_audio_router
 from nilo_node.api.routers.bluetooth import create_bluetooth_router
 from nilo_node.api.routers.camera import create_camera_router
 from nilo_node.api.routers.cardmed import create_cardmed_router
@@ -22,6 +23,8 @@ from nilo_node.api.routers.sync import create_sync_router
 from nilo_node.api.routers.export_ops import create_export_router
 from nilo_node.api.routers.test_capture import create_test_capture_router
 from nilo_node.api.routers.wifi import create_wifi_router
+from nilo_node.api.routers.nilocardmed_device import create_nilocardmed_device_router
+from nilo_node.nilocardmed.service import NiloCardmedDeviceService
 from nilo_node.bluetooth.manager import BluetoothManager
 from nilo_node.camera.manager import CameraManager
 from nilo_node.cardmed.service import CardmedService
@@ -63,6 +66,8 @@ def create_app(
     test_capture: TestCaptureManager | None = None,
     export_orchestrator: ExportOrchestrator | None = None,
     export_queue: ExportQueueService | None = None,
+    usb_audio_manager: Any | None = None,
+    nilocardmed_device: NiloCardmedDeviceService | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NILO-Node Local API", version=__version__)
 
@@ -102,6 +107,10 @@ def create_app(
     )
     app.include_router(create_cardmed_router(config, cardmed_service, settings_store))
     app.include_router(create_bluetooth_router(config, bluetooth_manager))
+    if nilocardmed_device is not None:
+        app.include_router(create_nilocardmed_device_router(config, nilocardmed_device))
+    if usb_audio_manager is not None:
+        app.include_router(create_audio_router(config, bluetooth_manager, usb_audio_manager))
     app.include_router(create_wifi_router(config, wifi_manager, config_path=config_path))
     app.include_router(create_access_router(config, settings_store))
     app.include_router(create_ssh_router(config, settings_store))

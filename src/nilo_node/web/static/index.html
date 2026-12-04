@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=28" />
+  <link rel="stylesheet" href="style.css?v=31" />
 </head>
 <body>
   <div id="api-loading-bar" class="api-loading-bar" aria-hidden="true"></div>
@@ -60,8 +60,9 @@
         <button data-tab="wifi" class="nav-item"><span class="ico">⌂</span> WiFi</button>
         <button data-tab="btdevices" class="nav-item"><span class="ico">⎔</span> Bluetooth</button>
         <button data-tab="cardmed" class="nav-item"><span class="ico">📱</span> CardMed</button>
+        <button data-tab="nilocardmedble" class="nav-item"><span class="ico">⧉</span> NiloCardmed BLE</button>
         <button data-tab="camera" class="nav-item"><span class="ico">▣</span> Camera AI</button>
-        <button data-tab="bluetooth" class="nav-item"><span class="ico">♫</span> Audio BT</button>
+        <button data-tab="audio" class="nav-item"><span class="ico">♫</span> Audio</button>
         <button data-tab="mqtt" class="nav-item"><span class="ico">⇄</span> MQTT</button>
         <button data-tab="access" class="nav-item"><span class="ico">⌁</span> Puertos y acceso</button>
         <button data-tab="test" class="nav-item"><span class="ico">⏱</span> Test</button>
@@ -140,7 +141,7 @@
               <span class="portal-zone-icon" aria-hidden="true">⎔</span>
               <div>
                 <h3>Adaptador Bluetooth</h3>
-                <p class="hint zone-lead">Diagnóstico del adaptador: MAC, encendido y dispositivos cercanos. El emparejamiento se hace en CardMed (dispositivo) o Audio BT (micrófonos).</p>
+                <p class="hint zone-lead">Diagnóstico del adaptador: MAC, encendido y dispositivos cercanos. El emparejamiento de kits va en CardMed; micrófonos y receptores USB en Audio.</p>
               </div>
             </header>
             <div id="btdev-adapter-status" class="kv btdev-kv"></div>
@@ -281,6 +282,63 @@
         </div>
       </section>
 
+      <section id="tab-nilocardmedble" class="page hidden">
+        <div class="card card-inset">
+          <p class="hint zone-lead">
+            Cliente GATT hacia el <strong>dispositivo NiloCardmed</strong> (Raspberry Pi): escaneo, auth y comandos JSON por BLE.
+            No usa el Bluetooth de micrófonos ni la API CardMed cloud.
+          </p>
+        </div>
+        <div class="grid two">
+          <div class="card">
+            <h3>Enlace BLE</h3>
+            <div id="ncm-ble-status" class="kv"></div>
+            <div class="row wrap-row">
+              <button type="button" id="ncm-ble-refresh" class="btn ghost">Actualizar estado</button>
+              <button type="button" id="ncm-ble-scan" class="btn primary">Escanear</button>
+              <button type="button" id="ncm-ble-disconnect" class="btn secondary">Desconectar</button>
+            </div>
+            <div id="ncm-ble-scan-progress" class="progress-wrap hidden">
+              <div class="progress-label">Escaneando…</div>
+              <div class="progress-bar indeterminate"><span></span></div>
+            </div>
+            <ul id="ncm-ble-device-list" class="device-list device-list-spacious"></ul>
+            <div class="row wrap-row">
+              <button type="button" id="ncm-ble-connect" class="btn primary" disabled>Conectar selección</button>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Sesión</h3>
+            <form id="ncm-ble-auth-form" class="form">
+              <label>Contraseña BLE
+                <input type="password" id="ncm-ble-password" autocomplete="off" placeholder="0000" value="0000" />
+              </label>
+              <button type="submit" class="btn primary">Autenticar (auth)</button>
+            </form>
+            <p class="hint sm">Tras conectar GATT y suscribir notify TX en el nodo.</p>
+            <h4 class="mt">Comandos rápidos</h4>
+            <div class="row wrap-row">
+              <button type="button" id="ncm-cmd-ping" class="btn secondary" data-cmd="ping">ping</button>
+              <button type="button" id="ncm-cmd-status" class="btn secondary" data-cmd="device_status">device_status</button>
+              <button type="button" id="ncm-cmd-wifi-scan" class="btn secondary" data-cmd="wifi_scan">wifi_scan</button>
+              <button type="button" id="ncm-cmd-commands" class="btn secondary" data-cmd="commands_list">commands_list</button>
+              <button type="button" id="ncm-cmd-cardmed-get" class="btn secondary" data-cmd="cardmed_get">cardmed_get</button>
+            </div>
+            <label class="mt">Comando personalizado
+              <input type="text" id="ncm-custom-cmd" placeholder="nombre_cmd" autocomplete="off" />
+            </label>
+            <button type="button" id="ncm-custom-run" class="btn ghost">Ejecutar</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Última respuesta</h3>
+          <pre id="ncm-ble-response" class="code export-probe-detail">—</pre>
+          <h4>Notificaciones push (sin comando)</h4>
+          <p class="hint sm">Si el Pi envía fotos o eventos por notify fuera de la cola de comandos, aparecen aquí.</p>
+          <pre id="ncm-ble-push" class="code export-probe-detail">—</pre>
+        </div>
+      </section>
+
       <div id="cardmed-qr-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cardmed-qr-modal-title">
         <div class="modal-card cardmed-qr-modal">
           <header class="modal-head">
@@ -408,85 +466,192 @@
         </div>
       </section>
 
-      <section id="tab-bluetooth" class="page hidden">
+      <section id="tab-audio" class="page hidden">
         <div class="portal-stack">
-        <div class="card card-spacious">
-          <div class="card-head-row">
-            <div>
-              <h3>Micrófonos Bluetooth</h3>
-              <p class="hint">Empareja y prueba grabación aquí.</p>
-            </div>
-            <button type="button" id="bt-audio-refresh" class="btn secondary sm">Actualizar</button>
-          </div>
-        </div>
-        <div class="card card-spacious">
-          <h3>Reconexión automática</h3>
-          <p class="hint">Los micrófonos que conectes se guardan y se intentará reconectarlos si están disponibles.</p>
-          <form id="bt-reconnect-form" class="form inline-form">
-            <label>Refresco (s)
-              <input name="auto_reconnect_interval_sec" type="number" min="15" max="3600" value="60" />
-            </label>
-            <button type="submit" class="btn secondary">Guardar</button>
-          </form>
-        </div>
-        <div class="grid two bt-audio-grid">
           <div class="card card-spacious">
-            <h3>Dispositivos detectados</h3>
-            <p class="hint">Escanea y conecta — quedará guardado para reconexión automática.</p>
-            <button id="bt-discover" class="btn primary">Escanear</button>
-            <div id="bt-scan-progress" class="progress-wrap hidden">
-              <div class="progress-label">Escaneando dispositivos…</div>
-              <div class="progress-bar indeterminate"><span></span></div>
-            </div>
-            <p id="bt-scan-status" class="hint hidden"></p>
-            <ul id="bt-discovered-list" class="device-list"></ul>
-            <div id="bt-discovered-actions" class="row hidden">
-              <button id="bt-connect-selected" class="btn primary">Conectar y guardar</button>
-            </div>
-            <div id="bt-connect-progress" class="progress-wrap hidden">
-              <div class="progress-label">Conectando micrófono…</div>
-              <div class="progress-bar indeterminate"><span></span></div>
+            <div class="card-head-row">
+              <div>
+                <h3>Entradas de audio</h3>
+                <p class="hint zone-lead">
+                  Dos rutas independientes: <strong>Bluetooth</strong> (emparejar micrófono o kit al adaptador del nodo vía BlueZ)
+                  y <strong>USB</strong> (capturar desde un dongle o tarjeta conectada al PC, vía PulseAudio/ALSA).
+                </p>
+              </div>
+              <button type="button" id="bt-audio-refresh" class="btn secondary sm">Actualizar todo</button>
             </div>
           </div>
-          <div class="card card-spacious">
-            <h3>Micrófonos guardados</h3>
-            <p class="hint">Desvincular (unpair) elimina el dispositivo de esta lista.</p>
-            <ul id="bt-connected-list" class="device-list"></ul>
+
+          <div class="grid two audio-dual-grid">
+            <article id="audio-panel-bt" class="card portal-zone audio-zone audio-zone-bt card-spacious">
+              <header class="portal-zone-head compact">
+                <span class="portal-zone-icon" aria-hidden="true">⎔</span>
+                <div class="portal-zone-head-flex">
+                  <div>
+                    <p class="portal-kicker">Inalámbrico · BlueZ</p>
+                    <h3>Micrófonos Bluetooth</h3>
+                    <p class="hint zone-lead">Escanea dispositivos BT, empareja y guarda la MAC en el nodo.</p>
+                  </div>
+                  <span id="audio-bt-mode-pill" class="audio-mode-pill" data-mode="unknown">—</span>
+                </div>
+              </header>
+              <form id="bt-reconnect-form" class="form inline-form card-inset">
+                <span class="hint sm">Reconexión automática de mics guardados</span>
+                <label>Refresco (s)
+                  <input name="auto_reconnect_interval_sec" type="number" min="15" max="3600" value="60" />
+                </label>
+                <button type="submit" class="btn secondary sm">Guardar</button>
+              </form>
+              <div class="audio-zone-scan card-inset">
+                <h4>1 · Escanear Bluetooth</h4>
+                <p class="hint sm">Busca micrófonos o auriculares en alcance (<code>/api/v1/bluetooth/discover</code>).</p>
+                <button id="bt-discover" type="button" class="btn primary">Escanear dispositivos Bluetooth</button>
+                <div id="bt-scan-progress" class="progress-wrap hidden">
+                  <div class="progress-label">Escaneando Bluetooth…</div>
+                  <div class="progress-bar indeterminate"><span></span></div>
+                </div>
+                <p id="bt-scan-status" class="hint hidden"></p>
+                <ul id="bt-discovered-list" class="device-list device-list-spacious"></ul>
+                <div id="bt-discovered-actions" class="audio-discover-actions hidden">
+                  <label class="audio-save-name">Nombre para identificar
+                    <input id="bt-discover-display-name" type="text" placeholder="Ej. Mic paciente 1" autocomplete="off" />
+                  </label>
+                  <div class="row wrap-row">
+                    <button id="bt-preview-record" type="button" class="btn secondary">Probar 5 s (grabar)</button>
+                    <button id="bt-connect-selected" type="button" class="btn primary">Guardar micrófono</button>
+                  </div>
+                </div>
+                <div id="bt-discover-preview" class="audio-preview-panel card-inset hidden">
+                  <div id="bt-preview-countdown-wrap" class="audio-preview-countdown-wrap hidden" aria-live="polite">
+                    <span id="bt-preview-countdown" class="audio-preview-countdown">5</span>
+                    <span class="audio-preview-countdown-label">segundos</span>
+                  </div>
+                  <p id="bt-preview-status" class="audio-preview-status">—</p>
+                  <canvas id="bt-preview-waveform" class="waveform-canvas" width="640" height="80"></canvas>
+                  <audio id="bt-preview-player" controls class="audio-preview-player"></audio>
+                  <p class="hint sm">La prueba conecta el dispositivo sin activar grabación en campaña. Si no lo quieres, desvincula después.</p>
+                </div>
+                <div id="bt-connect-progress" class="progress-wrap hidden">
+                  <div class="progress-label">Conectando micrófono BT…</div>
+                  <div class="progress-bar indeterminate"><span></span></div>
+                </div>
+              </div>
+              <div class="audio-zone-saved card-inset">
+                <h4>2 · Micrófonos guardados</h4>
+                <p class="hint sm">Emparejados en este nodo. «Desvincular» los quita de la lista.</p>
+                <ul id="bt-connected-list" class="device-list device-list-spacious"></ul>
+              </div>
+              <div id="bt-detail-card" class="card-inset bt-mic-detail hidden">
+                <h4 id="bt-detail-title">Micrófono Bluetooth</h4>
+                <form id="bt-mic-form" class="form">
+                  <label>Nombre personalizado
+                    <input name="display_name" type="text" placeholder="Ej. Mic paciente A" />
+                  </label>
+                  <label>Modo de grabación
+                    <select name="recording_mode">
+                      <option value="continuous">Permanente (mientras esté activada)</option>
+                      <option value="interval">Por intervalos</option>
+                      <option value="on_demand">Bajo demanda</option>
+                    </select>
+                  </label>
+                  <label id="bt-interval-wrap">Intervalo (s)
+                    <input name="recording_interval_sec" type="number" min="5" max="3600" value="60" />
+                  </label>
+                  <label class="check"><input name="record_enabled" type="checkbox" /> Grabación activada</label>
+                  <label id="bt-demand-wrap" class="check hidden">
+                    <input name="recording_active" type="checkbox" /> Capturando ahora (bajo demanda)
+                  </label>
+                </form>
+                <div class="row wrap-row">
+                  <button id="bt-save-mic" type="button" class="btn primary">Guardar</button>
+                  <button id="bt-disconnect-selected" type="button" class="btn secondary">Desconectar</button>
+                  <button id="bt-unpair-selected" type="button" class="btn ghost">Desvincular</button>
+                  <button id="bt-test-record" type="button" class="btn secondary">Probar grabación (10 s)</button>
+                </div>
+                <div id="bt-test-player-wrap" class="hidden">
+                  <p class="hint">Última prueba de grabación</p>
+                  <canvas id="bt-waveform-canvas" class="waveform-canvas" width="640" height="120"></canvas>
+                  <audio id="bt-test-player" controls></audio>
+                </div>
+              </div>
+            </article>
+
+            <article id="audio-panel-usb" class="card portal-zone audio-zone audio-zone-usb card-spacious">
+              <header class="portal-zone-head compact">
+                <span class="portal-zone-icon muted-icon" aria-hidden="true">▤</span>
+                <div class="portal-zone-head-flex">
+                  <div>
+                    <p class="portal-kicker">Cableado · USB / ALSA</p>
+                    <h3>Micrófonos USB</h3>
+                    <p class="hint zone-lead">Receptor dongle o tarjeta de sonido en el mini PC. No usa emparejamiento Bluetooth del nodo.</p>
+                  </div>
+                  <span id="audio-usb-count-pill" class="audio-mode-pill muted" data-mode="count">0 guardadas</span>
+                </div>
+              </header>
+              <div class="audio-zone-scan card-inset">
+                <h4>1 · Escanear entradas USB</h4>
+                <p class="hint sm">Lista fuentes de captura PulseAudio (<code>/api/v1/audio/usb/discover</code>).</p>
+                <button type="button" id="usb-audio-discover" class="btn primary">Escanear micrófonos USB</button>
+                <div id="usb-audio-scan-progress" class="progress-wrap hidden">
+                  <div class="progress-label">Listando entradas de audio…</div>
+                  <div class="progress-bar indeterminate"><span></span></div>
+                </div>
+                <ul id="usb-discovered-list" class="device-list device-list-spacious"></ul>
+                <div id="usb-discovered-actions" class="audio-discover-actions hidden">
+                  <label class="audio-save-name">Nombre para identificar
+                    <input id="usb-discover-display-name" type="text" placeholder="Ej. Receptor USB sala 2" autocomplete="off" />
+                  </label>
+                  <div class="row wrap-row">
+                    <button type="button" id="usb-preview-record" class="btn secondary">Probar 5 s (grabar)</button>
+                    <button type="button" id="usb-register-selected" class="btn primary">Guardar entrada</button>
+                  </div>
+                </div>
+                <div id="usb-discover-preview" class="audio-preview-panel card-inset hidden">
+                  <div id="usb-preview-countdown-wrap" class="audio-preview-countdown-wrap hidden" aria-live="polite">
+                    <span id="usb-preview-countdown" class="audio-preview-countdown">5</span>
+                    <span class="audio-preview-countdown-label">segundos</span>
+                  </div>
+                  <p id="usb-preview-status" class="audio-preview-status">—</p>
+                  <canvas id="usb-preview-waveform" class="waveform-canvas" width="640" height="80"></canvas>
+                  <audio id="usb-preview-player" controls class="audio-preview-player"></audio>
+                  <p class="hint sm">Prueba sin registrar. Si suena bien, pulsa «Guardar entrada».</p>
+                </div>
+              </div>
+              <div class="audio-zone-saved card-inset">
+                <h4>2 · Entradas guardadas</h4>
+                <p class="hint sm">Fuentes registradas para grabación en chunks.</p>
+                <ul id="usb-saved-list" class="device-list device-list-spacious"></ul>
+              </div>
+              <div id="usb-detail-card" class="card-inset bt-mic-detail hidden">
+                <h4 id="usb-detail-title">Entrada USB</h4>
+                <form id="usb-input-form" class="form">
+                  <label>Nombre personalizado
+                    <input name="display_name" type="text" placeholder="Receptor USB sala 1" />
+                  </label>
+                  <label>Modo de grabación
+                    <select name="recording_mode">
+                      <option value="continuous">Permanente</option>
+                      <option value="interval">Por intervalos</option>
+                      <option value="on_demand">Bajo demanda</option>
+                    </select>
+                  </label>
+                  <label class="usb-interval-wrap">Intervalo (s)
+                    <input name="recording_interval_sec" type="number" min="5" max="3600" value="60" />
+                  </label>
+                  <label class="check"><input name="record_enabled" type="checkbox" /> Grabación activada</label>
+                </form>
+                <p class="hint sm" id="usb-pulse-source-hint"></p>
+                <div class="row wrap-row">
+                  <button type="button" id="usb-save-input" class="btn primary">Guardar</button>
+                  <button type="button" id="usb-unregister" class="btn ghost">Quitar</button>
+                  <button type="button" id="usb-test-record" class="btn secondary">Probar grabación (10 s)</button>
+                </div>
+                <div id="usb-test-player-wrap" class="hidden">
+                  <canvas id="usb-waveform-canvas" class="waveform-canvas" width="640" height="120"></canvas>
+                  <audio id="usb-test-player" controls></audio>
+                </div>
+              </div>
+            </article>
           </div>
-        </div>
-        <div id="bt-detail-card" class="card card-spacious bt-mic-detail hidden">
-          <h3 id="bt-detail-title">Micrófono</h3>
-          <form id="bt-mic-form" class="form grid two">
-            <label>Nombre personalizado
-              <input name="display_name" type="text" placeholder="Ej. Mic paciente A" />
-            </label>
-            <label>Modo de grabación
-              <select name="recording_mode">
-                <option value="continuous">Permanente (mientras esté activada)</option>
-                <option value="interval">Por intervalos</option>
-                <option value="on_demand">Bajo demanda</option>
-              </select>
-            </label>
-            <label id="bt-interval-wrap">Intervalo (s)
-              <input name="recording_interval_sec" type="number" min="5" max="3600" value="60" />
-            </label>
-            <label class="check"><input name="record_enabled" type="checkbox" /> Grabación activada</label>
-            <label id="bt-demand-wrap" class="check hidden">
-              <input name="recording_active" type="checkbox" /> Capturando ahora (bajo demanda)
-            </label>
-          </form>
-          <div class="row">
-            <button id="bt-save-mic" class="btn primary">Guardar</button>
-            <button id="bt-disconnect-selected" class="btn secondary">Desconectar</button>
-            <button id="bt-unpair-selected" class="btn ghost">Desvincular</button>
-            <button id="bt-test-record" class="btn secondary">Probar grabación (10 s)</button>
-          </div>
-          <div id="bt-test-player-wrap" class="hidden">
-            <p class="hint">Última prueba de grabación</p>
-            <canvas id="bt-waveform-canvas" class="waveform-canvas" width="640" height="120"></canvas>
-            <audio id="bt-test-player" controls></audio>
-          </div>
-        </div>
         </div>
       </section>
 
@@ -505,7 +670,7 @@
             </div>
             <div class="mon-illus-pill" id="mon-pill-audio" data-state="off">
               <span class="mon-pill-icon">♫</span>
-              <span class="mon-pill-label">Audio BT</span>
+              <span class="mon-pill-label">Audio</span>
               <strong id="mon-pill-audio-val">0</strong>
             </div>
             <div class="mon-illus-pill" id="mon-pill-export" data-state="off">
@@ -999,6 +1164,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=31"></script>
+  <script src="app.js?v=36"></script>
 </body>
 </html>

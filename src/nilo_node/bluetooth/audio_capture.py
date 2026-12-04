@@ -11,6 +11,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from nilo_node.bluetooth.names import polish_usb_description
+
 logger = logging.getLogger(__name__)
 
 _MAC_IN_NAME = re.compile(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})")
@@ -18,6 +20,57 @@ _MAC_IN_NAME = re.compile(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})")
 
 def pulse_available() -> bool:
     return shutil.which("pactl") is not None and shutil.which("parec") is not None
+
+
+def list_pulse_capture_sources(*, include_bluez: bool = True) -> list[dict[str, str | bool]]:
+    """List PulseAudio/PipeWire capture sources (inputs)."""
+    if not shutil.which("pactl"):
+        return []
+    try:
+        proc = subprocess.run(
+            ["pactl", "list", "sources", "short"],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    out: list[dict[str, str | bool]] = []
+    for line in proc.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        name = parts[1].strip()
+        desc = parts[-1].strip() if len(parts) > 3 else name
+        lower = name.lower()
+        if lower.endswith(".monitor") or "monitor" in lower and ".monitor" in lower:
+            continue
+        is_bluez = "bluez" in lower
+        if is_bluez and not include_bluez:
+            continue
+        transport = "bluetooth" if is_bluez else "usb"
+        if not is_bluez and not any(k in lower for k in ("usb", "alsa", "hw", "dock", "headset")):
+            if "bluez" in lower:
+                transport = "bluetooth"
+            else:
+                transport = "other"
+        out.append(
+            {
+                "pulse_source": name,
+                "description": polish_usb_description(desc, pulse_source=name),
+                "transport": transport,
+                "available": True,
+            }
+        )
+    return out
+
+
+def pulse_source_available(source_name: str) -> bool:
+    for src in list_pulse_capture_sources(include_bluez=True):
+        if src["pulse_source"] == source_name:
+            return True
+    return False
 
 
 def _normalize_mac_for_match(mac: str) -> str:
@@ -92,6 +145,30 @@ def _record_with_parec_timed(
         proc.kill()
         proc.communicate()
         raise RuntimeError("parec did not stop cleanly")
+
+
+async def record_wav_from_pulse_source(
+    path: Path,
+    pulse_source: str,
+    *,
+    duration_sec: float,
+    sample_rate: int,
+    channels: int,
+) -> bool:
+    if not pulse_available():
+        return False
+    if not pulse_source_available(pulse_source):
+        logger.warning("PulseAudio source not found: %s", pulse_source)
+        return False
+    await asyncio.to_thread(
+        _record_with_parec_timed,
+        path,
+        duration_sec=duration_sec,
+        sample_rate=sample_rate,
+        channels=channels,
+        source=pulse_source,
+    )
+    return path.is_file() and path.stat().st_size > 44
 
 
 async def record_wav_from_pulse(

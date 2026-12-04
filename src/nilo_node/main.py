@@ -336,6 +336,14 @@ async def run_async(config_path: str | None = None) -> None:
         storage_base=storage_base,
     )
 
+    from nilo_node.audio.usb_manager import UsbAudioManager
+
+    usb_audio_manager = UsbAudioManager(repo, storage_base)
+
+    from nilo_node.nilocardmed.service import NiloCardmedDeviceService
+
+    nilocardmed_device_service = NiloCardmedDeviceService(config.nilocardmed_device)
+
     app = create_app(
         node_id,
         config,
@@ -356,6 +364,8 @@ async def run_async(config_path: str | None = None) -> None:
         test_capture=test_capture,
         export_orchestrator=export_orchestrator,
         export_queue=export_queue,
+        usb_audio_manager=usb_audio_manager,
+        nilocardmed_device=nilocardmed_device_service,
     )
     server = uvicorn.Server(
         uvicorn.Config(
@@ -370,6 +380,10 @@ async def run_async(config_path: str | None = None) -> None:
     try:
         await asyncio.gather(config_task, schedule_task, retention_task, api_task)
     finally:
+        try:
+            await nilocardmed_device_service.disconnect()
+        except Exception as exc:
+            logger.warning("NiloCardmed BLE shutdown disconnect: %s", exc)
         await mqtt_service.stop()
         await wifi_manager.stop()
         await bluetooth_manager.stop()

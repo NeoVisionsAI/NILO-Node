@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Iterable
 
 from nilo_node.bluetooth.models import BluetoothDeviceInfo, normalize_mac
+from nilo_node.bluetooth.names import is_unusable_bt_name, polish_bt_name
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,30 @@ async def _run_bluetoothctl(*args: str, timeout: float = 30.0) -> str:
     return output
 
 
+def _parse_info_alias(output: str) -> str | None:
+    alias: str | None = None
+    bt_name: str | None = None
+    for line in output.splitlines():
+        line = line.strip()
+        if line.startswith("Alias:"):
+            alias = line.split(":", 1)[1].strip()
+        elif line.startswith("Name:"):
+            bt_name = line.split(":", 1)[1].strip()
+    for candidate in (alias, bt_name):
+        if candidate and not is_unusable_bt_name(candidate):
+            return candidate
+    return None
+
+
+async def fetch_device_alias(mac_address: str) -> str | None:
+    mac = normalize_mac(mac_address)
+    try:
+        output = await _run_bluetoothctl("info", mac, timeout=8.0)
+    except RuntimeError:
+        return None
+    return _parse_info_alias(output)
+
+
 def _parse_devices_output(output: str) -> list[BluetoothDeviceInfo]:
     devices: dict[str, BluetoothDeviceInfo] = {}
     current_mac: str | None = None
@@ -73,7 +98,8 @@ def _parse_devices_output(output: str) -> list[BluetoothDeviceInfo]:
         match = _DEVICE_LINE.match(line)
         if match:
             mac = normalize_mac(match.group("mac"))
-            name = match.group("name").strip()
+            raw_name = match.group("name").strip()
+            name = polish_bt_name(raw_name) if is_unusable_bt_name(raw_name) else raw_name
             devices[mac] = BluetoothDeviceInfo(
                 mac_address=mac,
                 name=name,
@@ -108,7 +134,21 @@ async def scan_devices(timeout_sec: int) -> list[BluetoothDeviceInfo]:
     for device in devices:
         device.paired = device.paired or device.mac_address in paired_macs
         device.connected = device.connected or device.mac_address in connected_macs
-    return devices
+    return await enrich_device_names(devices)
+
+
+async def enrich_device_names(devices: list[BluetoothDeviceInfo]) -> list[BluetoothDeviceInfo]:
+    out: list[BluetoothDeviceInfo] = []
+    for device in devices:
+        name = device.name
+        alias = device.alias
+        if is_unusable_bt_name(name):
+            alias = alias or await fetch_device_alias(device.mac_address)
+            if alias:
+                name = alias
+        name = polish_bt_name(name)
+        out.append(device.model_copy(update={"name": name, "alias": alias or device.alias}))
+    return out
 
 
 async def list_devices_by_filter(filter_name: str) -> list[BluetoothDeviceInfo]:

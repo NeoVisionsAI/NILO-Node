@@ -7,6 +7,8 @@ from enum import Enum
 
 from pydantic import BaseModel, Field, computed_field
 
+from nilo_node.bluetooth.names import polish_bt_name
+
 
 class BluetoothAdapterState(str, Enum):
     STOPPED = "stopped"
@@ -54,7 +56,12 @@ class BluetoothMicRecord(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def label(self) -> str:
-        return self.display_name or self.device_name or self.mac_address
+        if self.display_name and self.display_name.strip():
+            return self.display_name.strip()
+        polished = polish_bt_name(self.device_name)
+        if polished != "Desconocido":
+            return polished
+        return self.mac_address
 
 
 class BluetoothStatus(BaseModel):

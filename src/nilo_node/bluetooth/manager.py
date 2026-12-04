@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from nilo_node.bluetooth import discovery
+from nilo_node.bluetooth.names import is_unusable_bt_name, polish_bt_name
 from nilo_node.bluetooth.models import (
     BluetoothAdapterState,
     BluetoothDeviceInfo,
@@ -193,7 +194,12 @@ class BluetoothManager:
     def last_discovered_devices(self) -> list[BluetoothDeviceInfo]:
         return list(self._last_discovered)
 
-    async def connect(self, mac_address: str, device_name: str | None = None) -> BluetoothMicRecord:
+    async def connect(
+        self,
+        mac_address: str,
+        device_name: str | None = None,
+        display_name: str | None = None,
+    ) -> BluetoothMicRecord:
         mac = normalize_mac(mac_address)
         async with self._lock:
             existing = self._repo.get_bluetooth_mic(mac)
@@ -203,13 +209,15 @@ class BluetoothManager:
                 else existing.record_enabled
             )
             if self._mock:
-                name = device_name or f"Mock Mic {mac_file_id(mac)[-2:]}"
+                name = polish_bt_name(device_name) if device_name else f"Mock Mic {mac_file_id(mac)[-2:]}"
+                meta = {"display_name": display_name.strip()} if display_name and display_name.strip() else None
                 record = self._repo.upsert_bluetooth_mic(
                     mac,
                     device_name=name,
                     connected=True,
                     record_enabled=record_on_connect,
                     paired=True,
+                    metadata_patch=meta,
                 )
                 self._repo.upsert_device(
                     mac,
@@ -223,15 +231,20 @@ class BluetoothManager:
             await discovery.connect_device(mac)
             known = await discovery.list_known_devices()
             matched = next((d for d in known if d.mac_address == mac), None)
-            name = device_name or (matched.name if matched else None)
-            metadata_patch = None
+            raw_name = device_name or (matched.name if matched else None)
+            name = polish_bt_name(raw_name) if is_unusable_bt_name(raw_name) else (raw_name or "Desconocido")
+            metadata_patch: dict[str, object] | None = None
             if existing is not None:
                 metadata_patch = {
-                    "display_name": existing.display_name,
+                    "display_name": display_name.strip()
+                    if display_name and display_name.strip()
+                    else existing.display_name,
                     "recording_mode": existing.recording_mode.value,
                     "recording_interval_sec": existing.recording_interval_sec,
                     "recording_active": existing.recording_active,
                 }
+            elif display_name and display_name.strip():
+                metadata_patch = {"display_name": display_name.strip()}
             record = self._repo.upsert_bluetooth_mic(
                 mac,
                 device_name=name,
@@ -474,6 +487,35 @@ class BluetoothManager:
 
     def list_mics(self) -> list[BluetoothMicRecord]:
         return self._repo.list_bluetooth_mics()
+
+    async def preview_recording(
+        self,
+        mac_address: str,
+        *,
+        device_name: str | None = None,
+        display_name: str | None = None,
+        duration_sec: float = 5.0,
+    ) -> dict[str, object]:
+        """Conecta si hace falta, graba clip corto y devuelve playback (sin activar grabación en chunks)."""
+        mac = normalize_mac(mac_address)
+        mic = self._repo.get_bluetooth_mic(mac)
+        if mic is None or not mic.connected:
+            await self.connect(mac, device_name, display_name=display_name)
+            mic = self._repo.get_bluetooth_mic(mac)
+        elif display_name and display_name.strip():
+            self.update_mic_settings(mac, display_name=display_name.strip())
+        if mic is not None and mic.record_enabled:
+            self._repo.upsert_bluetooth_mic(
+                mac,
+                device_name=mic.device_name,
+                connected=mic.connected,
+                record_enabled=False,
+                paired=mic.paired,
+            )
+        result = await self.record_test_sample(mac, duration_sec=duration_sec)
+        result["preview"] = True
+        result["paired_for_preview"] = True
+        return result
 
     async def record_test_sample(
         self,

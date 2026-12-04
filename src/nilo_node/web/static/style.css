@@ -879,6 +879,62 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
   margin: 0 0 0.85rem; font-size: 0.72rem; text-transform: uppercase;
   letter-spacing: 0.08em; color: var(--accent); font-weight: 700;
 }
+.audio-dual-grid {
+  align-items: stretch;
+  gap: 1.25rem;
+}
+.audio-zone { display: flex; flex-direction: column; gap: 1rem; min-height: 100%; }
+.audio-zone-bt {
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+  background: color-mix(in srgb, var(--accent) 3%, var(--surface));
+}
+.audio-zone-usb {
+  border: 1px solid color-mix(in srgb, var(--muted) 35%, var(--border));
+  background: var(--surface);
+}
+.audio-zone-scan h4,
+.audio-zone-saved h4 { margin: 0 0 0.35rem; font-size: 0.95rem; }
+.audio-mode-pill {
+  font-size: 0.72rem; font-weight: 600; padding: 0.35rem 0.65rem; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--bg-elevated); white-space: nowrap;
+}
+.audio-mode-pill.muted { color: var(--muted); }
+.audio-mode-pill[data-mode="mock"] { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.audio-mode-pill[data-mode="live"] { border-color: color-mix(in srgb, var(--success) 45%, var(--border)); }
+@media (max-width: 900px) {
+  .audio-dual-grid { grid-template-columns: 1fr; }
+}
+.audio-preview-panel { margin-top: 0.85rem; display: flex; flex-direction: column; gap: 0.65rem; }
+.audio-preview-status {
+  margin: 0; font-weight: 600; padding: 0.5rem 0.75rem; border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+.audio-preview-status[data-phase="recording"] {
+  animation: audio-rec-pulse 1s ease-in-out infinite;
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+@keyframes audio-rec-pulse {
+  50% { opacity: 0.75; }
+}
+.audio-preview-player { width: 100%; }
+.audio-discover-actions {
+  display: flex; flex-direction: column; gap: 0.65rem; margin-top: 0.5rem;
+}
+.audio-save-name {
+  display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.88rem;
+}
+.audio-save-name input { font-size: 1rem; }
+.audio-preview-countdown-wrap {
+  display: flex; align-items: baseline; justify-content: center; gap: 0.35rem;
+  padding: 0.35rem 0;
+}
+.audio-preview-countdown {
+  font-size: 2.75rem; font-weight: 700; line-height: 1; color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.audio-preview-countdown-label { font-size: 0.9rem; color: var(--muted); }
 .card-inset {
   margin-top: 1rem; padding: 1rem 1.1rem; border-radius: 12px;
   border: 1px solid var(--border); background: var(--bg-elevated);

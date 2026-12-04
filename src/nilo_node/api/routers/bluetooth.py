@@ -17,6 +17,10 @@ from nilo_node.config.models import AppConfig
 class ConnectRequest(BaseModel):
     mac_address: str
     device_name: str | None = None
+    display_name: str | None = Field(
+        default=None,
+        description="Nombre legible en el portal (cómo identificas este micrófono)",
+    )
 
 
 class RecordingRequest(BaseModel):
@@ -33,6 +37,13 @@ class MicSettingsRequest(BaseModel):
 
 class TestRecordingRequest(BaseModel):
     duration_sec: float = Field(default=10.0, ge=1.0, le=30.0)
+
+
+class PreviewRecordingRequest(BaseModel):
+    mac_address: str
+    device_name: str | None = None
+    display_name: str | None = None
+    duration_sec: float = Field(default=5.0, ge=2.0, le=15.0)
 
 
 class AdapterPowerRequest(BaseModel):
@@ -101,7 +112,11 @@ def create_bluetooth_router(config: AppConfig, bluetooth: BluetoothManager) -> A
     @router.post("/connect", dependencies=[auth])
     async def connect_mic(body: ConnectRequest) -> dict[str, Any]:
         try:
-            record = await bluetooth.connect(body.mac_address, body.device_name)
+            record = await bluetooth.connect(
+                body.mac_address,
+                body.device_name,
+                display_name=body.display_name,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
         except RuntimeError as exc:
@@ -158,6 +173,25 @@ def create_bluetooth_router(config: AppConfig, bluetooth: BluetoothManager) -> A
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
         return record.model_dump(mode="json")
+
+    @router.post("/preview-recording", dependencies=[auth])
+    async def preview_mic_recording(body: PreviewRecordingRequest) -> dict[str, Any]:
+        try:
+            result = await bluetooth.preview_recording(
+                body.mac_address,
+                device_name=body.device_name,
+                display_name=body.display_name,
+                duration_sec=body.duration_sec,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        recording_id = str(result["recording_id"])
+        result["playback_url"] = f"/api/v1/audio/test-recordings/{recording_id}"
+        return result
 
     @router.post("/mics/{mac_address}/test-recording", dependencies=[auth])
     async def mic_test_recording(

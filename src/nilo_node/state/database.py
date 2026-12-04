@@ -147,6 +147,18 @@ MIGRATIONS: list[str] = [
     );
     """,
     """
+    CREATE TABLE IF NOT EXISTS audio_usb_inputs (
+        input_id TEXT PRIMARY KEY,
+        pulse_source TEXT NOT NULL UNIQUE,
+        device_name TEXT,
+        registered INTEGER NOT NULL DEFAULT 1,
+        record_enabled INTEGER NOT NULL DEFAULT 0,
+        registered_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        metadata TEXT NOT NULL DEFAULT '{}'
+    );
+    """,
+    """
     CREATE TABLE IF NOT EXISTS upload_queue (
         job_id TEXT PRIMARY KEY,
         chunk_id TEXT NOT NULL,

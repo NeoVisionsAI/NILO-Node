@@ -6,13 +6,26 @@ const PAGE_META = {
   wifi: { title: "WiFi", subtitle: "Punto de acceso y credenciales", icon: "⌂" },
   btdevices: { title: "Bluetooth", subtitle: "Hardware y diagnóstico", icon: "⎔" },
   cardmed: { title: "CardMed", subtitle: "Dispositivo BT y backend API", icon: "📱" },
+  nilocardmedble: {
+    title: "NiloCardmed (BLE)",
+    subtitle: "Provisionar Pi por GATT · bleak",
+    icon: "⧉",
+  },
   camera: { title: "Camera AI", subtitle: "OAK · conexión, capturas y modelo", icon: "▣" },
-  bluetooth: { title: "Audio BT", subtitle: "Micrófonos y pruebas", icon: "♫" },
+  audio: { title: "Audio", subtitle: "Micrófonos Bluetooth · USB", icon: "♫" },
   mqtt: { title: "MQTT", subtitle: "Broker y canales del nodo", icon: "⇄" },
   access: { title: "Puertos y acceso", subtitle: "SSH del equipo y firewall", icon: "⌁" },
   test: { title: "Test", subtitle: "Prueba de recogida temporal", icon: "⏱" },
 };
 const TITLES = Object.fromEntries(Object.entries(PAGE_META).map(([k, v]) => [k, v.title]));
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 const CAM_STATE_LABELS = {
   disconnected: "Desconectada",
@@ -44,6 +57,32 @@ function cameraStatusPresentation(cam) {
 function countBtMicsLinked(bt) {
   const mics = bt?.mics || [];
   return mics.filter((m) => m.connected && m.paired).length;
+}
+
+function countUsbAudioLinked(audioStatus) {
+  const list = audioStatus?.usb_inputs || [];
+  return list.filter((u) => u.registered && u.available).length;
+}
+
+function audioStatusPresentation(audioOrBt) {
+  const bt = audioOrBt?.bluetooth || audioOrBt;
+  const usbN = audioOrBt?.usb_inputs ? countUsbAudioLinked(audioOrBt) : 0;
+  const btN = countBtMicsLinked(bt);
+  const total = btN + usbN;
+  const paired = (bt?.mics || []).filter((m) => m.paired).length;
+  if (bt?.mock && !usbN) {
+    return bluetoothStatusPresentation(bt);
+  }
+  if (total > 0) {
+    const parts = [];
+    if (btN) parts.push(`${btN} BT`);
+    if (usbN) parts.push(`${usbN} USB`);
+    return { label: parts.join(" · "), pillOn: true, statClass: "stat-ok" };
+  }
+  if (paired > 0 || (audioOrBt?.usb_inputs || []).length > 0) {
+    return { label: "Sin señal", pillOn: false, statClass: "stat-warn" };
+  }
+  return { label: "Sin entradas", pillOn: false, statClass: "stat-off" };
 }
 
 function bluetoothStatusPresentation(bt) {
@@ -328,11 +367,14 @@ function showTab(name) {
   if (name === "btdevices") {
     loadBtDevicesTab({ silent: true }).catch(() => {});
   }
-  if (name === "bluetooth") {
-    loadBluetoothTab({ silent: true }).catch(() => {});
+  if (name === "audio") {
+    loadAudioTab({ silent: true }).catch(() => {});
   }
   if (name === "cardmed") {
     loadCardmedTab({ silent: true }).catch(() => {});
+  }
+  if (name === "nilocardmedble") {
+    loadNiloCardmedBleTab({ silent: true }).catch(() => {});
   }
   if (name === "access") {
     loadAccessTab({ silent: true }).catch(() => {});
@@ -1104,17 +1146,22 @@ async function loadDashboard(options = {}) {
   dashboardCache = d;
   $("node-id").textContent = d.node_short_id || d.node_id;
   updateDashboardHero(d);
+  try {
+    audioStatusCache = await api("/api/v1/audio/status", { silent: true });
+  } catch {
+    audioStatusCache = { bluetooth: d.bluetooth, usb_inputs: [] };
+  }
 
   const camPresent = cameraStatusPresentation(d.camera);
   const camCls = camPresent.statClass;
   const camLabel = camPresent.label;
-  const btPresent = bluetoothStatusPresentation(d.bluetooth);
+  const btPresent = audioStatusPresentation({ bluetooth: d.bluetooth, usb_inputs: d.audio?.usb_inputs });
 
   const wifiActive = d.wifi.running || d.wifi.host_ap_detected;
   $("dashboard-cards").innerHTML = [
     statCard("Camera AI", camLabel, camCls),
     statCard("WiFi AP", wifiActive ? d.wifi.ssid : "Parado", wifiActive ? "stat-ok" : "stat-warn"),
-    statCard("Audio BT", btPresent.label, btPresent.pillOn ? "stat-ok" : ""),
+    statCard("Audio", btPresent.label, btPresent.pillOn ? "stat-ok" : btPresent.statClass || ""),
     statCard("MQTT", d.mqtt?.connected ? "Conectado" : "Off", d.mqtt?.connected ? "stat-ok" : "stat-off"),
     statCard("Modelo pose", d.camera_model?.loaded ? (d.camera_model.backend || "OK") : "Sin cargar", d.camera_model?.loaded ? "stat-ok" : "stat-off"),
   ].join("");
@@ -1338,7 +1385,7 @@ async function updateMonitoringOverview(mon, options = {}) {
   $("mon-pill-camera")?.setAttribute("data-state", camPresent.pillOn ? "on" : "off");
   if ($("mon-pill-camera-val")) $("mon-pill-camera-val").textContent = camPresent.label;
 
-  const btPresent = bluetoothStatusPresentation(dash.bluetooth);
+  const btPresent = audioStatusPresentation(audioStatusCache || { bluetooth: dash.bluetooth });
   $("mon-pill-audio")?.setAttribute("data-state", btPresent.pillOn ? "on" : "off");
   if ($("mon-pill-audio-val")) $("mon-pill-audio-val").textContent = btPresent.label;
 
@@ -1818,6 +1865,10 @@ let btDiscoveredDevices = [];
 let btSelectedDiscoverMac = null;
 let btSelectedConnectedMac = null;
 let btStatusCache = null;
+let audioStatusCache = null;
+let usbDiscoveredDevices = [];
+let usbSelectedDiscoverSource = null;
+let usbSelectedInputId = null;
 
 function stopBtWaveformAnim() {
   if (btWaveformAnim) {
@@ -1882,6 +1933,52 @@ function btEscape(text) {
     .replace(/"/g, "&quot;");
 }
 
+function friendlyAudioDeviceName(name) {
+  const n = String(name ?? "").trim();
+  if (!n) return "Desconocido";
+  const lower = n.toLowerCase();
+  if (lower === "suspended" || lower.endsWith(" suspended") || lower === "unknown") {
+    return "Desconocido";
+  }
+  return n;
+}
+
+function runRecordingCountdown({ totalSec, statusId, countdownWrapId, countdownId }) {
+  let left = totalSec;
+  const status = $(statusId);
+  const wrap = $(countdownWrapId);
+  const counter = $(countdownId);
+  wrap?.classList.remove("hidden");
+  const paint = () => {
+    if (counter) counter.textContent = String(Math.max(0, left));
+    if (status) {
+      status.dataset.phase = left > 0 ? "recording" : "";
+      status.textContent =
+        left > 0 ? `Grabando… quedan ${left} s — habla ahora` : "Procesando grabación…";
+    }
+  };
+  paint();
+  const timer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(timer);
+      paint();
+      return;
+    }
+    paint();
+  }, 1000);
+  return () => {
+    clearInterval(timer);
+    wrap?.classList.add("hidden");
+    if (status) status.dataset.phase = "";
+  };
+}
+
+function readDiscoverDisplayName(inputId) {
+  const v = ($(inputId)?.value || "").trim();
+  return v || null;
+}
+
 function updateBtDetailVisibility(mode) {
   const intervalWrap = $("bt-interval-wrap");
   const demandWrap = $("bt-demand-wrap");
@@ -1904,7 +2001,7 @@ function renderBtDiscoveredList() {
   }
   list.innerHTML = items
     .map((d) => {
-      const label = d.label || d.display_name || d.name || d.mac_address;
+      const label = friendlyAudioDeviceName(d.label || d.display_name || d.name) || "Desconocido";
       const selected = d.mac_address === btSelectedDiscoverMac ? " selected" : "";
       const meta = [
         d.mac_address,
@@ -1921,6 +2018,12 @@ function renderBtDiscoveredList() {
   list.querySelectorAll("li.selectable").forEach((li) => {
     li.addEventListener("click", () => {
       btSelectedDiscoverMac = li.dataset.mac;
+      const picked = items.find((d) => d.mac_address === btSelectedDiscoverMac);
+      const nameInput = $("bt-discover-display-name");
+      if (nameInput && picked && !nameInput.value.trim()) {
+        const hint = friendlyAudioDeviceName(picked.label || picked.name);
+        if (hint !== "Desconocido") nameInput.placeholder = `Ej. ${hint}`;
+      }
       renderBtDiscoveredList();
       $("bt-discovered-actions").classList.remove("hidden");
     });
@@ -1981,10 +2084,16 @@ function showBtMicDetail(mac) {
   updateBtDetailVisibility(mic.recording_mode || "on_demand");
 }
 
-async function loadBluetoothTab(options = {}) {
+async function loadAudioTab(options = {}) {
   const probed = await probeBluetoothState({ silent: true, ...options });
   if (probed) btStatusCache = probed;
   else btStatusCache = await api("/api/v1/bluetooth/status", options);
+  try {
+    audioStatusCache = await api("/api/v1/audio/status", options);
+    btStatusCache = audioStatusCache.bluetooth || btStatusCache;
+  } catch {
+    audioStatusCache = { bluetooth: btStatusCache, usb_inputs: [] };
+  }
   try {
     const settings = await api("/api/v1/setup/settings", { silent: true });
     fillForm($("bt-reconnect-form"), {
@@ -2006,17 +2115,265 @@ async function loadBluetoothTab(options = {}) {
     }
   }
   renderBtDiscoveredList();
+  renderUsbSavedList();
+  updateAudioZoneMeta();
+}
+
+function updateAudioZoneMeta() {
+  const btPill = $("audio-bt-mode-pill");
+  if (btPill && btStatusCache) {
+    const mock = btStatusCache.mock;
+    const adapter = btStatusCache.adapter_state || "";
+    btPill.dataset.mode = mock ? "mock" : adapter === "running" ? "live" : "unknown";
+    btPill.textContent = mock
+      ? "Modo simulación"
+      : adapter === "running"
+        ? "BlueZ activo"
+        : adapter === "error"
+          ? "Error adaptador"
+          : "—";
+  }
+  const usbPill = $("audio-usb-count-pill");
+  if (usbPill) {
+    const n = (audioStatusCache?.usb_inputs || []).length;
+    usbPill.textContent = `${n} guardada${n === 1 ? "" : "s"}`;
+  }
+}
+
+async function loadBluetoothTab(options = {}) {
+  return loadAudioTab(options);
+}
+
+function renderUsbDiscoveredList() {
+  const list = $("usb-discovered-list");
+  const actions = $("usb-discovered-actions");
+  if (!list) return;
+  const saved = new Set((audioStatusCache?.usb_inputs || []).map((u) => u.pulse_source));
+  const items = usbDiscoveredDevices.filter((d) => !saved.has(d.pulse_source));
+  if (!items.length) {
+    list.innerHTML = "<li class='empty-item'>Sin fuentes nuevas — escanea (PulseAudio/pactl)</li>";
+    actions?.classList.add("hidden");
+    usbSelectedDiscoverSource = null;
+    return;
+  }
+  list.innerHTML = items
+    .map((d) => {
+      const sel = d.pulse_source === usbSelectedDiscoverSource ? " selected" : "";
+      return `<li class="selectable${sel}" data-source="${btEscape(d.pulse_source)}">
+        <div><div class="name">${btEscape(friendlyAudioDeviceName(d.description || d.pulse_source))}</div>
+        <div class="mac">${btEscape(d.pulse_source)} · ${btEscape(d.transport || "usb")}</div></div></li>`;
+    })
+    .join("");
+  list.querySelectorAll("li.selectable").forEach((li) => {
+    li.addEventListener("click", () => {
+      usbSelectedDiscoverSource = li.dataset.source;
+      const picked = items.find((d) => d.pulse_source === usbSelectedDiscoverSource);
+      const nameInput = $("usb-discover-display-name");
+      if (nameInput && picked && !nameInput.value.trim()) {
+        const hint = friendlyAudioDeviceName(picked.description);
+        if (hint !== "Desconocido") nameInput.placeholder = `Ej. ${hint}`;
+      }
+      renderUsbDiscoveredList();
+      actions?.classList.remove("hidden");
+    });
+  });
+  actions?.classList.toggle("hidden", !usbSelectedDiscoverSource);
+}
+
+function renderUsbSavedList() {
+  const list = $("usb-saved-list");
+  if (!list) return;
+  const saved = audioStatusCache?.usb_inputs || [];
+  if (!saved.length) {
+    list.innerHTML = "<li class='empty-item'>Ninguna entrada USB guardada</li>";
+    if (!usbSelectedInputId) $("usb-detail-card")?.classList.add("hidden");
+    return;
+  }
+  list.innerHTML = saved
+    .map((u) => {
+      const sel = u.input_id === usbSelectedInputId ? " selected" : "";
+      const st = u.available ? "disponible" : "no detectada";
+      const rec = u.record_enabled ? "grabación ON" : "sin grabación";
+      return `<li class="selectable bt-mic-card${sel}" data-id="${btEscape(u.input_id)}">
+        <div class="bt-mic-card-body">
+          <div class="name">${btEscape(u.label || u.pulse_source)}</div>
+          <div class="mac">${btEscape(st)} · ${btEscape(rec)}</div>
+        </div></li>`;
+    })
+    .join("");
+  list.querySelectorAll("li.selectable").forEach((li) => {
+    li.addEventListener("click", () => {
+      usbSelectedInputId = li.dataset.id;
+      renderUsbSavedList();
+      showUsbInputDetail(usbSelectedInputId);
+    });
+  });
+}
+
+function showUsbInputDetail(inputId) {
+  const u = (audioStatusCache?.usb_inputs || []).find((x) => x.input_id === inputId);
+  if (!u) {
+    $("usb-detail-card")?.classList.add("hidden");
+    return;
+  }
+  $("usb-detail-card")?.classList.remove("hidden");
+  $("usb-detail-title").textContent = u.label || "Entrada USB";
+  $("usb-pulse-source-hint").textContent = `Fuente PulseAudio: ${u.pulse_source}`;
+  fillForm($("usb-input-form"), {
+    display_name: u.display_name || "",
+    recording_mode: u.recording_mode || "on_demand",
+    recording_interval_sec: u.recording_interval_sec || 60,
+    record_enabled: u.record_enabled,
+  });
 }
 
 $("bt-audio-refresh")?.addEventListener("click", async () => {
   try {
     const probe = await probeBluetoothState({ silent: true });
-    await loadBluetoothTab({ silent: true });
-    const n = countBtMicsLinked(btStatusCache);
+    await loadAudioTab({ silent: true });
+    const n = countAudioInputsLinked(audioStatusCache || { bluetooth: btStatusCache });
     const extra = probe?.cleared_stale ? " · estados corregidos" : "";
-    showToast(n ? `${n} micrófono(s) conectado(s)${extra}` : `Sin micrófonos conectados${extra}`, "ok");
+    showToast(n ? `${n} entrada(s) activa(s)${extra}` : `Sin audio activo${extra}`, "ok");
   } catch (err) {
     showToast(err.message, "error");
+  }
+});
+
+const AUDIO_PREVIEW_DURATION_SEC = 5;
+
+async function playPreviewRecordingResult(r, { wrapId, statusId, canvasId, playerId }) {
+  $(wrapId)?.classList.remove("hidden");
+  const status = $(statusId);
+  if (status) {
+    status.dataset.phase = "";
+    status.textContent = r.mock_audio
+      ? "Listo — audio simulado (tono de prueba)"
+      : "Listo — reproduce para comprobar el sonido";
+  }
+  if (Array.isArray(r.waveform) && r.waveform.length) {
+    drawWaveformPeaks($(canvasId), r.waveform);
+  }
+  const res = await apiRequest(r.playback_url, { silent: true, jsonBody: false });
+  const blob = await res.blob();
+  const player = $(playerId);
+  if (!player) return;
+  if (player.dataset.objectUrl) URL.revokeObjectURL(player.dataset.objectUrl);
+  const url = URL.createObjectURL(blob);
+  player.dataset.objectUrl = url;
+  player.src = url;
+  try {
+    await player.play();
+  } catch {
+    /* autoplay bloqueado — el usuario pulsa play */
+  }
+}
+
+$("bt-preview-record")?.addEventListener("click", async () => {
+  if (!btSelectedDiscoverMac) return;
+  const device = btDiscoveredDevices.find((d) => d.mac_address === btSelectedDiscoverMac);
+  const btn = $("bt-preview-record");
+  const progress = $("bt-connect-progress");
+  if (progress) progress.querySelector(".progress-label").textContent = `Grabando ${AUDIO_PREVIEW_DURATION_SEC} s…`;
+  progress?.classList.remove("hidden");
+  btn.disabled = true;
+  $("bt-connect-selected") && ($("bt-connect-selected").disabled = true);
+  $("bt-discover-preview")?.classList.remove("hidden");
+  let stopCountdown = runRecordingCountdown({
+    totalSec: AUDIO_PREVIEW_DURATION_SEC,
+    statusId: "bt-preview-status",
+    countdownWrapId: "bt-preview-countdown-wrap",
+    countdownId: "bt-preview-countdown",
+  });
+  animateBtRecordingWaveform(AUDIO_PREVIEW_DURATION_SEC);
+  try {
+    const r = await api("/api/v1/bluetooth/preview-recording", {
+      method: "POST",
+      body: JSON.stringify({
+        mac_address: btSelectedDiscoverMac,
+        device_name: device?.name || device?.label || null,
+        display_name: readDiscoverDisplayName("bt-discover-display-name"),
+        duration_sec: AUDIO_PREVIEW_DURATION_SEC,
+      }),
+      silent: true,
+    });
+    stopCountdown();
+    stopBtWaveformAnim();
+    await playPreviewRecordingResult(r, {
+      wrapId: "bt-discover-preview",
+      statusId: "bt-preview-status",
+      canvasId: "bt-preview-waveform",
+      playerId: "bt-preview-player",
+    });
+    if (r.mock_audio) {
+      showToast("Modo simulación — no hay audio real del micrófono", "warn");
+    } else {
+      showToast("Prueba lista — si suena bien, guarda el micrófono", "ok");
+    }
+    await loadBluetoothTab({ silent: true });
+  } catch (err) {
+    stopCountdown();
+    stopBtWaveformAnim();
+    const status = $("bt-preview-status");
+    if (status) {
+      status.dataset.phase = "";
+      status.textContent = `Error: ${err.message}`;
+    }
+    showToast(err.message, "error");
+  } finally {
+    progress?.classList.add("hidden");
+    btn.disabled = false;
+    if ($("bt-connect-selected")) $("bt-connect-selected").disabled = !btSelectedDiscoverMac;
+  }
+});
+
+$("usb-preview-record")?.addEventListener("click", async () => {
+  if (!usbSelectedDiscoverSource) return;
+  const btn = $("usb-preview-record");
+  const progress = $("usb-audio-scan-progress");
+  if (progress) progress.querySelector(".progress-label").textContent = `Grabando ${AUDIO_PREVIEW_DURATION_SEC} s…`;
+  progress?.classList.remove("hidden");
+  btn.disabled = true;
+  $("usb-register-selected") && ($("usb-register-selected").disabled = true);
+  $("usb-discover-preview")?.classList.remove("hidden");
+  let stopCountdown = runRecordingCountdown({
+    totalSec: AUDIO_PREVIEW_DURATION_SEC,
+    statusId: "usb-preview-status",
+    countdownWrapId: "usb-preview-countdown-wrap",
+    countdownId: "usb-preview-countdown",
+  });
+  try {
+    const r = await api("/api/v1/audio/usb/preview-recording", {
+      method: "POST",
+      body: JSON.stringify({
+        pulse_source: usbSelectedDiscoverSource,
+        duration_sec: AUDIO_PREVIEW_DURATION_SEC,
+      }),
+      silent: true,
+    });
+    stopCountdown();
+    await playPreviewRecordingResult(r, {
+      wrapId: "usb-discover-preview",
+      statusId: "usb-preview-status",
+      canvasId: "usb-preview-waveform",
+      playerId: "usb-preview-player",
+    });
+    if (r.mock_audio) {
+      showToast("Modo simulación — comprueba PulseAudio/USB real", "warn");
+    } else {
+      showToast("Prueba lista — si suena bien, guarda la entrada", "ok");
+    }
+  } catch (err) {
+    stopCountdown();
+    const status = $("usb-preview-status");
+    if (status) {
+      status.dataset.phase = "";
+      status.textContent = `Error: ${err.message}`;
+    }
+    showToast(err.message, "error");
+  } finally {
+    progress?.classList.add("hidden");
+    btn.disabled = false;
+    if ($("usb-register-selected")) $("usb-register-selected").disabled = !usbSelectedDiscoverSource;
   }
 });
 
@@ -2048,18 +2405,22 @@ $("bt-connect-selected").addEventListener("click", async () => {
   const device = btDiscoveredDevices.find((d) => d.mac_address === btSelectedDiscoverMac);
   const progress = $("bt-connect-progress");
   progress?.classList.remove("hidden");
+  const savedMac = btSelectedDiscoverMac;
   try {
     await api("/api/v1/bluetooth/connect", {
       method: "POST",
       body: JSON.stringify({
         mac_address: btSelectedDiscoverMac,
         device_name: device?.name || device?.label || null,
+        display_name: readDiscoverDisplayName("bt-discover-display-name"),
       }),
       successMessage: "Micrófono conectado y guardado",
     });
-    showToast("Guardado — se reconectará automáticamente cuando esté disponible", "ok");
+    showToast("Guardado — puedes ajustar el nombre en el panel de abajo", "ok");
     btSelectedDiscoverMac = null;
+    btSelectedConnectedMac = savedMac;
     await loadBluetoothTab({ silent: true });
+    showBtMicDetail(savedMac);
   } catch (err) {
     showToast(err.message, "error");
   } finally {
@@ -2147,7 +2508,8 @@ $("bt-test-record").addEventListener("click", async () => {
     if (r.mock_audio) {
       showToast("Grabación simulada — no se detectó fuente PulseAudio del micrófono", "warn");
     }
-    const res = await apiRequest(r.playback_url, { silent: true, jsonBody: false });
+    const playbackUrl = r.playback_url?.startsWith("/") ? r.playback_url : r.playback_url;
+    const res = await apiRequest(playbackUrl, { silent: true, jsonBody: false });
     const blob = await res.blob();
     const player = $("bt-test-player");
     if (player.dataset.objectUrl) URL.revokeObjectURL(player.dataset.objectUrl);
@@ -3317,6 +3679,272 @@ $("access-ports-body")?.addEventListener("click", async (e) => {
   } catch (err) {
     showToast(err.message, "error");
   }
+});
+
+$("usb-audio-discover")?.addEventListener("click", async () => {
+  const progress = $("usb-audio-scan-progress");
+  progress?.classList.remove("hidden");
+  usbSelectedDiscoverSource = null;
+  try {
+    const r = await api("/api/v1/audio/usb/discover", { silent: true });
+    usbDiscoveredDevices = r.devices || [];
+    renderUsbDiscoveredList();
+    showToast(`${usbDiscoveredDevices.length} fuente(s) de captura`, "ok");
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    progress?.classList.add("hidden");
+  }
+});
+
+$("usb-register-selected")?.addEventListener("click", async () => {
+  if (!usbSelectedDiscoverSource) return;
+  const dev = usbDiscoveredDevices.find((d) => d.pulse_source === usbSelectedDiscoverSource);
+  const savedSource = usbSelectedDiscoverSource;
+  try {
+    const row = await api("/api/v1/audio/usb/register", {
+      method: "POST",
+      body: JSON.stringify({
+        pulse_source: usbSelectedDiscoverSource,
+        device_name: friendlyAudioDeviceName(dev?.description) || usbSelectedDiscoverSource,
+        display_name: readDiscoverDisplayName("usb-discover-display-name"),
+      }),
+      successMessage: "Entrada USB guardada",
+    });
+    usbSelectedDiscoverSource = null;
+    usbSelectedInputId = row.input_id;
+    await loadAudioTab({ silent: true });
+    showUsbInputDetail(row.input_id);
+    showToast("Puedes cambiar el nombre en el panel de abajo", "ok");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("usb-save-input")?.addEventListener("click", async () => {
+  if (!usbSelectedInputId) return;
+  const patch = formToPatch($("usb-input-form"));
+  patch.record_enabled = $("usb-input-form").elements.record_enabled.checked;
+  try {
+    await api(`/api/v1/audio/usb/inputs/${encodeURIComponent(usbSelectedInputId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+      successMessage: "Entrada USB actualizada",
+    });
+    await loadAudioTab({ silent: true });
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("usb-unregister")?.addEventListener("click", async () => {
+  if (!usbSelectedInputId || !confirm("¿Quitar esta entrada USB del nodo?")) return;
+  try {
+    await api(`/api/v1/audio/usb/inputs/${encodeURIComponent(usbSelectedInputId)}`, {
+      method: "DELETE",
+      successMessage: "Entrada eliminada",
+    });
+    usbSelectedInputId = null;
+    $("usb-detail-card")?.classList.add("hidden");
+    await loadAudioTab({ silent: true });
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("usb-test-record")?.addEventListener("click", async () => {
+  if (!usbSelectedInputId) return;
+  const btn = $("usb-test-record");
+  btn.disabled = true;
+  try {
+    const r = await api(`/api/v1/audio/usb/inputs/${encodeURIComponent(usbSelectedInputId)}/test-recording`, {
+      method: "POST",
+      body: JSON.stringify({ duration_sec: 10 }),
+    });
+    if (Array.isArray(r.waveform) && r.waveform.length) {
+      drawWaveformPeaks($("usb-waveform-canvas"), r.waveform);
+    }
+    const res = await apiRequest(r.playback_url, { silent: true, jsonBody: false });
+    const blob = await res.blob();
+    const player = $("usb-test-player");
+    if (player.dataset.objectUrl) URL.revokeObjectURL(player.dataset.objectUrl);
+    const url = URL.createObjectURL(blob);
+    player.dataset.objectUrl = url;
+    player.src = url;
+    $("usb-test-player-wrap")?.classList.remove("hidden");
+    if (r.mock_audio) showToast("Grabación simulada — sin fuente PulseAudio real", "ok");
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+let ncmBleSelectedAddress = null;
+let ncmBleCommandBusy = false;
+
+function ncmPhaseLabel(phase) {
+  const map = {
+    disconnected: "Desconectado",
+    scanning: "Escaneando…",
+    connecting: "Conectando…",
+    connected: "GATT conectado",
+    authenticated: "Autenticado",
+    error: "Error",
+  };
+  return map[phase] || phase || "—";
+}
+
+function renderNcmBleStatus(st) {
+  const el = $("ncm-ble-status");
+  if (!el || !st) return;
+  const rows = [
+    ["Fase", ncmPhaseLabel(st.phase)],
+    ["Mock", st.mock ? "sí" : "no"],
+    ["bleak", st.bleak_available ? "disponible" : "no instalado"],
+    ["MAC", st.address || "—"],
+    ["Nombre", st.name || st.device_name || "—"],
+    ["Token hasta", st.token_expires_at || "—"],
+    ["Push recibidos", String(st.push_count ?? 0)],
+    ["Último error", st.last_error || "—"],
+  ];
+  el.innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><strong>${escapeHtml(String(v))}</strong></div>`).join("");
+  const connectBtn = $("ncm-ble-connect");
+  if (connectBtn) connectBtn.disabled = !ncmBleSelectedAddress || ncmBleCommandBusy;
+}
+
+async function loadNiloCardmedBleTab({ silent = false } = {}) {
+  try {
+    const st = await api("/api/v1/nilocardmed-device/status", { silent });
+    renderNcmBleStatus(st);
+    const push = await api("/api/v1/nilocardmed-device/push-events", { silent: true });
+    const pre = $("ncm-ble-push");
+    if (pre) {
+      pre.textContent =
+        push.events && push.events.length
+          ? JSON.stringify(push.events.slice(-5), null, 2)
+          : "—";
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message, "error");
+  }
+}
+
+function renderNcmBleDeviceList(devices) {
+  const list = $("ncm-ble-device-list");
+  if (!list) return;
+  list.innerHTML = "";
+  ncmBleSelectedAddress = null;
+  for (const d of devices || []) {
+    const li = document.createElement("li");
+    li.className = "device-list-item";
+    const label = d.name || d.address;
+    li.innerHTML = `<label class="device-pick"><input type="radio" name="ncm-ble-pick" value="${escapeHtml(d.address)}" /> <span>${escapeHtml(label)}</span> <small>${escapeHtml(d.address)}${d.rssi != null ? ` · ${d.rssi} dBm` : ""}</small></label>`;
+    li.querySelector("input")?.addEventListener("change", (ev) => {
+      if (ev.target.checked) ncmBleSelectedAddress = d.address;
+      const connectBtn = $("ncm-ble-connect");
+      if (connectBtn) connectBtn.disabled = !ncmBleSelectedAddress || ncmBleCommandBusy;
+    });
+    list.appendChild(li);
+  }
+}
+
+async function ncmBleRunCommand(cmd, payload = {}) {
+  if (ncmBleCommandBusy) return;
+  ncmBleCommandBusy = true;
+  const connectBtn = $("ncm-ble-connect");
+  if (connectBtn) connectBtn.disabled = true;
+  try {
+    const body = { cmd, payload, id: `ui-${cmd}-${Date.now()}` };
+    const r = await api("/api/v1/nilocardmed-device/command", {
+      method: "POST",
+      body: JSON.stringify(body),
+      successMessage: `Comando ${cmd}`,
+    });
+    renderNcmBleStatus(r.status);
+    const pre = $("ncm-ble-response");
+    if (pre) pre.textContent = JSON.stringify(r.response, null, 2);
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    ncmBleCommandBusy = false;
+    const connectBtn2 = $("ncm-ble-connect");
+    if (connectBtn2) connectBtn2.disabled = !ncmBleSelectedAddress;
+  }
+}
+
+$("ncm-ble-refresh")?.addEventListener("click", () => loadNiloCardmedBleTab({}));
+
+$("ncm-ble-scan")?.addEventListener("click", async () => {
+  const prog = $("ncm-ble-scan-progress");
+  prog?.classList.remove("hidden");
+  try {
+    const r = await api("/api/v1/nilocardmed-device/scan", {
+      method: "POST",
+      body: JSON.stringify({}),
+      successMessage: "Escaneo BLE",
+    });
+    renderNcmBleDeviceList(r.devices);
+    renderNcmBleStatus(r.status);
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    prog?.classList.add("hidden");
+  }
+});
+
+$("ncm-ble-connect")?.addEventListener("click", async () => {
+  if (!ncmBleSelectedAddress) return;
+  try {
+    const r = await api("/api/v1/nilocardmed-device/connect", {
+      method: "POST",
+      body: JSON.stringify({ address: ncmBleSelectedAddress }),
+      successMessage: "Conectado por GATT",
+    });
+    renderNcmBleStatus(r.status);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("ncm-ble-disconnect")?.addEventListener("click", async () => {
+  try {
+    const r = await api("/api/v1/nilocardmed-device/disconnect", { method: "POST" });
+    renderNcmBleStatus(r.status);
+    showToast("Sesión BLE cerrada", "ok");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("ncm-ble-auth-form")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const pwd = $("ncm-ble-password")?.value || "0000";
+  try {
+    const r = await api("/api/v1/nilocardmed-device/auth", {
+      method: "POST",
+      body: JSON.stringify({ password: pwd }),
+      successMessage: "Autenticado",
+    });
+    renderNcmBleStatus(r.status);
+    const pre = $("ncm-ble-response");
+    if (pre) pre.textContent = JSON.stringify(r.response, null, 2);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+document.querySelectorAll("[id^=ncm-cmd-]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const cmd = btn.getAttribute("data-cmd");
+    if (cmd) ncmBleRunCommand(cmd).catch(() => {});
+  });
+});
+
+$("ncm-custom-run")?.addEventListener("click", () => {
+  const cmd = ($("ncm-custom-cmd")?.value || "").trim();
+  if (!cmd) return;
+  ncmBleRunCommand(cmd).catch(() => {});
 });
 
 if (localStorage.getItem(TOKEN_KEY)) {

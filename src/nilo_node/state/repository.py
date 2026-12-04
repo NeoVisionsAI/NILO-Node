@@ -998,3 +998,142 @@ class StateRepository:
             registered_at=datetime.fromisoformat(row["registered_at"]),
             last_seen_at=datetime.fromisoformat(row["last_seen_at"]),
         )
+
+    def upsert_audio_usb_input(
+        self,
+        input_id: str,
+        *,
+        pulse_source: str,
+        device_name: str | None,
+        registered: bool,
+        registered_at: datetime,
+        last_seen_at: datetime,
+        metadata_patch: dict[str, Any] | None = None,
+    ) -> "UsbAudioInputRecord":
+        from nilo_node.audio.models import UsbAudioInputRecord
+
+        now = _utc_now_iso()
+        conn = self._db.connect()
+        existing = conn.execute(
+            "SELECT * FROM audio_usb_inputs WHERE input_id = ?",
+            (input_id,),
+        ).fetchone()
+        metadata = self._parse_bluetooth_mic_metadata(existing["metadata"] if existing else "{}")
+        if metadata_patch:
+            metadata.update(metadata_patch)
+        reg_at = existing["registered_at"] if existing else registered_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+        conn.execute(
+            """
+            INSERT INTO audio_usb_inputs (
+                input_id, pulse_source, device_name, registered, record_enabled,
+                registered_at, last_seen_at, metadata
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(input_id) DO UPDATE SET
+                pulse_source = excluded.pulse_source,
+                device_name = COALESCE(excluded.device_name, audio_usb_inputs.device_name),
+                registered = excluded.registered,
+                last_seen_at = excluded.last_seen_at,
+                metadata = excluded.metadata
+            """,
+            (
+                input_id,
+                pulse_source,
+                device_name,
+                int(registered),
+                int(existing["record_enabled"]) if existing else 0,
+                reg_at,
+                last_seen_at.strftime("%Y-%m-%dT%H:%M:%SZ") if hasattr(last_seen_at, "strftime") else now,
+                json.dumps(metadata),
+            ),
+        )
+        conn.commit()
+        record = self.get_audio_usb_input(input_id)
+        assert record is not None
+        return record
+
+    def update_audio_usb_input_settings(
+        self,
+        input_id: str,
+        *,
+        display_name: str | None = None,
+        recording_mode: str | None = None,
+        recording_interval_sec: int | None = None,
+        record_enabled: bool | None = None,
+        recording_active: bool | None = None,
+    ) -> "UsbAudioInputRecord | None":
+        conn = self._db.connect()
+        row = conn.execute(
+            "SELECT * FROM audio_usb_inputs WHERE input_id = ?",
+            (input_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        metadata = self._parse_bluetooth_mic_metadata(row["metadata"])
+        if display_name is not None:
+            metadata["display_name"] = display_name.strip() or None
+        if recording_mode is not None:
+            metadata["recording_mode"] = recording_mode
+        if recording_interval_sec is not None:
+            metadata["recording_interval_sec"] = recording_interval_sec
+        if recording_active is not None:
+            metadata["recording_active"] = recording_active
+        updates = ["last_seen_at = ?", "metadata = ?"]
+        params: list[Any] = [_utc_now_iso(), json.dumps(metadata)]
+        if record_enabled is not None:
+            updates.append("record_enabled = ?")
+            params.append(int(record_enabled))
+        params.append(input_id)
+        conn.execute(
+            f"UPDATE audio_usb_inputs SET {', '.join(updates)} WHERE input_id = ?",
+            params,
+        )
+        conn.commit()
+        return self.get_audio_usb_input(input_id)
+
+    def delete_audio_usb_input(self, input_id: str) -> bool:
+        conn = self._db.connect()
+        cur = conn.execute("DELETE FROM audio_usb_inputs WHERE input_id = ?", (input_id,))
+        conn.commit()
+        return cur.rowcount > 0
+
+    def get_audio_usb_input(self, input_id: str) -> "UsbAudioInputRecord | None":
+        conn = self._db.connect()
+        row = conn.execute(
+            "SELECT * FROM audio_usb_inputs WHERE input_id = ?",
+            (input_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._row_to_audio_usb_input(row)
+
+    def list_audio_usb_inputs(self) -> list["UsbAudioInputRecord"]:
+        conn = self._db.connect()
+        rows = conn.execute(
+            "SELECT * FROM audio_usb_inputs WHERE registered = 1 ORDER BY registered_at ASC"
+        ).fetchall()
+        return [self._row_to_audio_usb_input(row) for row in rows]
+
+    @staticmethod
+    def _row_to_audio_usb_input(row: Any) -> "UsbAudioInputRecord":
+        from nilo_node.audio.models import UsbAudioInputRecord
+        from nilo_node.bluetooth.models import RecordingMode
+
+        metadata = StateRepository._parse_bluetooth_mic_metadata(row["metadata"])
+        try:
+            recording_mode = RecordingMode(metadata.get("recording_mode", RecordingMode.ON_DEMAND.value))
+        except ValueError:
+            recording_mode = RecordingMode.ON_DEMAND
+        return UsbAudioInputRecord(
+            input_id=row["input_id"],
+            pulse_source=row["pulse_source"],
+            device_name=row["device_name"],
+            display_name=metadata.get("display_name"),
+            registered=bool(row["registered"]),
+            available=False,
+            record_enabled=bool(row["record_enabled"]),
+            recording_mode=recording_mode,
+            recording_interval_sec=int(metadata.get("recording_interval_sec") or 60),
+            recording_active=bool(metadata.get("recording_active")),
+            registered_at=datetime.fromisoformat(row["registered_at"].replace("Z", "+00:00")),
+            last_seen_at=datetime.fromisoformat(row["last_seen_at"].replace("Z", "+00:00")),
+        )

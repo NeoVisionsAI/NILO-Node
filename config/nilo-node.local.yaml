@@ -65,6 +65,10 @@ mqtt:
 bluetooth:
   enabled: true
   mock_when_unavailable: true
+nilocardmed_device:
+  enabled: true
+  mock_when_unavailable: true
+  default_password: '0000'
 cardmed:
   forward_to_backend: false
   platform_enabled: true

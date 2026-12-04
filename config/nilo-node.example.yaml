@@ -157,6 +157,18 @@ mqtt:
   qos: 1
   mock_when_unavailable: true
  
+nilocardmed_device:
+  enabled: true
+  mock_when_unavailable: true
+  scan_timeout_seconds: 15
+  connect_timeout_seconds: 30
+  command_timeout_seconds: 120
+  default_password: "0000"
+  service_uuid: "6e400010-b5a3-f393-e0a9-e50e24dcca9e"
+  rx_uuid: "6e400011-b5a3-f393-e0a9-e50e24dcca9e"
+  tx_uuid: "6e400012-b5a3-f393-e0a9-e50e24dcca9e"
+  name_prefix: "NiloCardmed"
+
 cardmed:
   max_upload_size_mb: 10
   allowed_mime_types: ["image/jpeg", "image/png", "image/webp"]

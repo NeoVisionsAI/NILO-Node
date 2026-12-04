@@ -165,6 +165,24 @@ class CardmedConfig(BaseModel):
     track_adoption: bool = True
 
 
+class NiloCardmedDeviceConfig(BaseModel):
+    """Cliente BLE GATT hacia dispositivos NiloCardmed (Pi), distinto del CardMed cloud."""
+
+    enabled: bool = True
+    mock_when_unavailable: bool = True
+    scan_timeout_seconds: int = Field(default=15, ge=3, le=120)
+    connect_timeout_seconds: int = Field(default=30, ge=5, le=120)
+    command_timeout_seconds: int = Field(default=120, ge=5, le=600)
+    default_password: str = "0000"
+    service_uuid: str = "6e400010-b5a3-f393-e0a9-e50e24dcca9e"
+    rx_uuid: str = "6e400011-b5a3-f393-e0a9-e50e24dcca9e"
+    tx_uuid: str = "6e400012-b5a3-f393-e0a9-e50e24dcca9e"
+    name_prefix: str = "NiloCardmed"
+    max_single_write_bytes: int = 512
+    frame_payload_bytes: int = 200
+    inter_frame_delay_ms: int = 15
+
+
 class BluetoothConfig(BaseModel):
     enabled: bool = True
     adapter: str = "hci0"
@@ -243,6 +261,7 @@ class AppConfig(BaseModel):
     wifi: WifiConfig = Field(default_factory=WifiConfig)
     mqtt: MqttConfig = Field(default_factory=MqttConfig)
     cardmed: CardmedConfig = Field(default_factory=CardmedConfig)
+    nilocardmed_device: NiloCardmedDeviceConfig = Field(default_factory=NiloCardmedDeviceConfig)
     bluetooth: BluetoothConfig = Field(default_factory=BluetoothConfig)
     local_api: LocalApiConfig = Field(default_factory=LocalApiConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
