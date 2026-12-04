@@ -311,6 +311,12 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
 .inline-form label { flex: 1; min-width: 180px; }
 .mqtt-status-snippet { max-height: 120px; margin-bottom: 1rem; }
+.mqtt-notif-actions { margin: 1rem 0 0.5rem; gap: 0.5rem; }
+.mqtt-codes-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.mqtt-codes-table th, .mqtt-codes-table td {
+  text-align: left; padding: 0.45rem 0.55rem; border-bottom: 1px solid var(--border);
+}
+.mqtt-codes-table code { font-size: 0.82rem; }
 
 .dashboard-hero {
   display: grid;

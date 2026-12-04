@@ -14,6 +14,7 @@ from nilo_node.camera.manager import CameraManager
 from nilo_node.config.applier import SettingsApplier
 from nilo_node.config.models import AppConfig
 from nilo_node.config.runtime_store import RuntimeSettings, RuntimeSettingsStore
+from nilo_node.mqtt.notifications import NOTIFICATION_CODES
 from nilo_node.mqtt.service import MqttService
 from nilo_node.network.wifi_manager import WifiApManager
 from nilo_node.system.metrics import system_metrics
@@ -68,6 +69,7 @@ class MqttSettingsPatch(BaseModel):
     username: str | None = None
     password: str | None = None
     use_tls: bool | None = None
+    mac_address: str | None = None
     topic_template: str | None = None
     events_topic_template: str | None = None
 
@@ -108,6 +110,12 @@ class MqttTestRequest(BaseModel):
     username: str | None = None
     password: str | None = None
     use_tls: bool | None = None
+
+
+class MqttTestPublishRequest(BaseModel):
+    code: str = "nas.video_registered"
+    message: str | None = None
+    meta: dict[str, Any] = Field(default_factory=dict)
 
 
 class SettingsPatchRequest(BaseModel):
@@ -259,6 +267,29 @@ def create_setup_router(
             "attempts": attempts,
             "api_base": api_base,
         }
+
+    @router.get("/mqtt/notification-codes", dependencies=[auth])
+    async def mqtt_notification_codes() -> dict[str, Any]:
+        return {"codes": NOTIFICATION_CODES}
+
+    @router.post("/mqtt/test-publish", dependencies=[auth])
+    async def mqtt_test_publish(body: MqttTestPublishRequest | None = None) -> dict[str, Any]:
+        if mqtt is None:
+            raise HTTPException(status_code=503, detail="MQTT no inicializado")
+        req = body or MqttTestPublishRequest()
+        if not mqtt.mqtt.enabled:
+            raise HTTPException(status_code=409, detail="MQTT deshabilitado en configuración")
+        try:
+            if not mqtt.get_status().connected and not mqtt.get_status().mock:
+                await mqtt.start()
+            result = await mqtt.publish_notification(
+                req.code,
+                message=req.message or "Prueba desde portal NILO-Node",
+                meta={**(req.meta or {}), "test": True, "source": "nilo-node-portal"},
+            )
+            return result
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @router.post("/mqtt/test-connection", dependencies=[auth])
     async def mqtt_test_connection(body: MqttTestRequest) -> dict[str, Any]:

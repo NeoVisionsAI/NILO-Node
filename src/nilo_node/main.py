@@ -246,7 +246,11 @@ async def run_async(config_path: str | None = None) -> None:
         )
         logger.info("Applied persisted runtime settings from database")
 
-    mqtt_service = MqttService(config, node_id)
+    mqtt_service = MqttService(
+        config,
+        node_id,
+        adapter_mac=bluetooth_manager.get_status().adapter_mac,
+    )
     wire_mqtt_handlers(
         mqtt_service,
         camera=camera_manager,

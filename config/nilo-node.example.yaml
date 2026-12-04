@@ -146,12 +146,13 @@ wifi:
 mqtt:
   enabled: true
   broker_host: "nilomed.eu"
-  broker_port: 8883
+  broker_port: 1883
   username: "${NILO_MQTT_USERNAME}"
   password: "${NILO_MQTT_PASSWORD}"
-  use_tls: true
-  topic_template: "nilo/node:{node_short_id}"
-  events_topic_template: "nilo/node:{node_short_id}/events"
+  use_tls: false
+  mac_address: ""
+  topic_template: "nilo/commands/{node_short_id}"
+  events_topic_template: "nilo/nodes/{mac_compact}/events"
   require_message_token: true
   reconnect_interval_sec: 10
   qos: 1

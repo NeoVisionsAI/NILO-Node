@@ -1,4 +1,4 @@
-"""MQTT broker integration for remote commands and events."""
+"""MQTT broker integration for remote commands and node notifications."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import json
 import logging
 import ssl
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 from pydantic import BaseModel
 
 from nilo_node.config.models import AppConfig, MqttConfig
-from nilo_node.util.node_id import node_short_id
+from nilo_node.mqtt.identity import resolve_node_mac, topic_format_kwargs
+from nilo_node.mqtt.notifications import build_notification_payload
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +27,8 @@ class MqttStatus(BaseModel):
     mock: bool = False
     subscribe_topic: str | None = None
     events_topic: str | None = None
+    mac_address: str | None = None
+    mac_compact: str | None = None
     last_error: str | None = None
     messages_received: int = 0
 
@@ -33,6 +37,7 @@ class MqttStatus(BaseModel):
 class MqttService:
     config: AppConfig
     node_id: str
+    adapter_mac: str | None = None
     _handlers: dict[str, CommandHandler] = field(default_factory=dict)
     _task: asyncio.Task[None] | None = None
     _connected: bool = False
@@ -45,30 +50,46 @@ class MqttService:
     def mqtt(self) -> MqttConfig:
         return self.config.mqtt
 
-    def subscribe_topic(self) -> str:
-        short = node_short_id(self.node_id)
-        return self.mqtt.topic_template.format(
+    def set_adapter_mac(self, mac: str | None) -> None:
+        self.adapter_mac = mac
+
+    def _format_kwargs(self) -> dict[str, str]:
+        return topic_format_kwargs(
             node_id=self.node_id,
-            node_short_id=short,
+            adapter_mac=self.adapter_mac,
+            mqtt=self.mqtt,
         )
 
-    def events_topic(self) -> str:
-        short = node_short_id(self.node_id)
-        return self.mqtt.events_topic_template.format(
+    def node_mac_address(self) -> str:
+        return resolve_node_mac(
             node_id=self.node_id,
-            node_short_id=short,
-        )
+            adapter_mac=self.adapter_mac,
+            mqtt=self.mqtt,
+        )[0]
+
+    def subscribe_topic(self) -> str:
+        return self.mqtt.topic_template.format(**self._format_kwargs())
+
+    def events_topic(self) -> str:
+        return self.mqtt.events_topic_template.format(**self._format_kwargs())
 
     def register_handler(self, action: str, handler: CommandHandler) -> None:
         self._handlers[action] = handler
 
     def get_status(self) -> MqttStatus:
+        mac, compact = resolve_node_mac(
+            node_id=self.node_id,
+            adapter_mac=self.adapter_mac,
+            mqtt=self.mqtt,
+        )
         return MqttStatus(
             enabled=self.mqtt.enabled,
             connected=self._connected,
             mock=self._mock,
             subscribe_topic=self.subscribe_topic() if self.mqtt.enabled else None,
             events_topic=self.events_topic() if self.mqtt.enabled else None,
+            mac_address=mac,
+            mac_compact=compact,
             last_error=self._last_error,
             messages_received=self._messages_received,
         )
@@ -99,25 +120,49 @@ class MqttService:
         self._connected = False
         self._client = None
 
-    async def publish_event(self, event: str, payload: dict[str, Any] | None = None) -> None:
+    async def publish_notification(
+        self,
+        code: str,
+        *,
+        message: str | None = None,
+        trace: str | None = None,
+        meta: dict[str, Any] | None = None,
+        occurred_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Publica notificación v1 hacia nilo/nodes/{mac}/events."""
         if not self.mqtt.enabled:
-            return
-        body = {"event": event, "node_id": self.node_id, "payload": payload or {}}
-        if self._mock:
-            logger.debug("MQTT mock publish %s: %s", event, body)
-            return
-        if self._client is None:
-            return
-        try:
-            import aiomqtt
+            raise RuntimeError("MQTT deshabilitado")
+        occurred = occurred_at or datetime.now(timezone.utc)
+        mac = self.node_mac_address()
+        body = build_notification_payload(
+            code,
+            mac_address=mac,
+            message=message,
+            trace=trace,
+            meta=meta,
+            occurred_at=occurred.isoformat(),
+        )
+        topic = self.events_topic()
+        raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
 
-            await self._client.publish(
-                self.events_topic(),
-                json.dumps(body).encode("utf-8"),
-                qos=self.mqtt.qos,
-            )
+        if self._mock:
+            logger.info("MQTT mock notification %s → %s: %s", code, topic, body)
+            return {"ok": True, "mock": True, "topic": topic, "body": body}
+
+        if self._client is None:
+            raise RuntimeError("MQTT sin conexión activa — espera al broker o usa mock")
+
+        try:
+            await self._client.publish(topic, raw, qos=self.mqtt.qos)
+            logger.info("MQTT notification published code=%s topic=%s", code, topic)
+            return {"ok": True, "mock": False, "topic": topic, "body": body}
         except Exception as exc:
-            logger.warning("MQTT publish failed: %s", exc)
+            logger.warning("MQTT publish notification failed: %s", exc)
+            raise RuntimeError(str(exc)) from exc
+
+    async def publish_event(self, event: str, payload: dict[str, Any] | None = None) -> None:
+        """Obsoleto — usar publish_notification(code=...). Solo log en debug."""
+        logger.debug("publish_event(%s) ignorado — usar publish_notification: %s", event, payload)
 
     def _validate_message_token(self, data: dict[str, Any]) -> bool:
         if not self.mqtt.require_message_token:
@@ -133,35 +178,27 @@ class MqttService:
         try:
             data = json.loads(raw.decode("utf-8"))
         except json.JSONDecodeError:
-            await self.publish_event("error", {"detail": "invalid_json"})
+            logger.warning("MQTT invalid JSON on command topic")
             return
 
         if not self._validate_message_token(data):
-            await self.publish_event("error", {"detail": "unauthorized", "request_id": data.get("request_id")})
+            logger.warning("MQTT unauthorized command")
             return
 
         action = str(data.get("action") or "").strip()
         request_id = data.get("request_id")
         handler = self._handlers.get(action)
         if handler is None:
-            await self.publish_event(
-                "error",
-                {"detail": f"unknown_action:{action}", "request_id": request_id},
-            )
+            logger.warning("MQTT unknown action: %s", action)
             return
 
         try:
             result = await handler(data.get("payload") or {})
-            await self.publish_event(
-                "response",
-                {"action": action, "request_id": request_id, "result": result},
-            )
+            logger.info("MQTT action %s ok request_id=%s", action, request_id)
+            if result:
+                logger.debug("MQTT handler result: %s", result)
         except Exception as exc:
             logger.exception("MQTT handler %s failed", action)
-            await self.publish_event(
-                "error",
-                {"action": action, "request_id": request_id, "detail": str(exc)},
-            )
 
     async def _run_loop(self) -> None:
         try:
@@ -192,8 +229,11 @@ class MqttService:
                     self._connected = True
                     self._last_error = None
                     await client.subscribe(topic, qos=self.mqtt.qos)
-                    logger.info("MQTT connected — subscribed to %s", topic)
-                    await self.publish_event("online", {"topic": topic})
+                    logger.info(
+                        "MQTT connected — subscribe %s · publish %s",
+                        topic,
+                        self.events_topic(),
+                    )
 
                     async for message in client.messages:
                         await self._dispatch(message.payload)
@@ -204,5 +244,9 @@ class MqttService:
                 self._connected = False
                 self._client = None
                 self._last_error = str(exc)
-                logger.warning("MQTT disconnected (%s) — retry in %ss", exc, self.mqtt.reconnect_interval_sec)
+                logger.warning(
+                    "MQTT disconnected (%s) — retry in %ss",
+                    exc,
+                    self.mqtt.reconnect_interval_sec,
+                )
                 await asyncio.sleep(self.mqtt.reconnect_interval_sec)

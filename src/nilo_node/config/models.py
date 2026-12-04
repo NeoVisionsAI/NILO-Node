@@ -219,12 +219,14 @@ class WifiConfig(BaseModel):
 class MqttConfig(BaseModel):
     enabled: bool = False
     broker_host: str = "nilomed.eu"
-    broker_port: int = 8883
+    broker_port: int = 1883
     username: str = ""
     password: str = ""
-    use_tls: bool = True
-    topic_template: str = "nilo/node:{node_short_id}"
-    events_topic_template: str = "nilo/node:{node_short_id}/events"
+    use_tls: bool = False
+    """MAC del nodo en notificaciones (misma que heartbeat). Vacío = adaptador BT."""
+    mac_address: str = ""
+    topic_template: str = "nilo/commands/{node_short_id}"
+    events_topic_template: str = "nilo/nodes/{mac_compact}/events"
     require_message_token: bool = True
     reconnect_interval_sec: int = 10
     qos: int = 1

@@ -87,7 +87,7 @@ def _build_client(tmp_path: Path) -> TestClient:
     )
     cardmed = CardmedService(config, repo, "node-abc-123", physiology_store, backend)
     wifi = WifiApManager(config, tmp_path, "node-abc-123")
-    mqtt = MqttService(config, "node-abc-123")
+    mqtt = MqttService(config, "node-abc-123", adapter_mac="11:22:33:44:55:66")
     cfg_path = tmp_path / "nilo-node.yaml"
     cfg_path.write_text("camera:\n  device_ip: ''\n", encoding="utf-8")
     applier = SettingsApplier(config, cfg_path, camera=camera, wifi=wifi, bluetooth=bluetooth)
@@ -129,7 +129,7 @@ def test_setup_login_and_dashboard(tmp_path: Path) -> None:
     assert ok.status_code == 200
     body = ok.json()
     assert body["token"] == "secret-token"
-    assert body["mqtt_topic"] == "nilo/node/node-abc-123"
+    assert body["mqtt_topic"] == "nilo/commands/nodeabc1"
 
     dash = client.get("/api/v1/setup/dashboard", headers={"Authorization": "Bearer secret-token"})
     assert dash.status_code == 200
@@ -169,7 +169,7 @@ def test_setup_login_node_short_and_wifi_password(tmp_path: Path) -> None:
         config, repo, "1f94bda0-0000-0000-0000-000000000000", physiology_store, backend
     )
     wifi = WifiApManager(config, tmp_path, "1f94bda0-0000-0000-0000-000000000000")
-    mqtt = MqttService(config, "1f94bda0-0000-0000-0000-000000000000")
+    mqtt = MqttService(config, "1f94bda0-0000-0000-0000-000000000000", adapter_mac="11:22:33:44:55:66")
     cfg_path = tmp_path / "nilo-node.yaml"
     cfg_path.write_text("camera:\n  device_ip: ''\n", encoding="utf-8")
     applier = SettingsApplier(config, cfg_path, camera=camera, wifi=wifi, bluetooth=bluetooth)
@@ -199,6 +199,21 @@ def test_setup_login_node_short_and_wifi_password(tmp_path: Path) -> None:
     assert res.status_code == 200
 
 
+def test_mqtt_test_publish_api(tmp_path: Path) -> None:
+    client = _build_client(tmp_path)
+    token = {"Authorization": "Bearer secret-token"}
+    res = client.post(
+        "/api/v1/setup/mqtt/test-publish",
+        headers=token,
+        json={"code": "nas.video_registered", "message": "test"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is True
+    assert "nilo/nodes/" in body["topic"]
+    assert body["body"]["code"] == "nas.video_registered"
+
+
 def test_setup_portal_static(tmp_path: Path) -> None:
     client = _build_client(tmp_path)
     res = client.get("/setup/")
@@ -218,13 +233,14 @@ async def test_mqtt_mock_mode_and_handlers(tmp_path: Path) -> None:
     store = RuntimeSettingsStore(db, tmp_path)
     applier = SettingsApplier(config, tmp_path / "nilo-node.yaml", camera=camera, wifi=wifi, bluetooth=bluetooth)
 
-    mqtt = MqttService(config, "node-abc-123")
+    mqtt = MqttService(config, "node-abc-123", adapter_mac="11:22:33:44:55:66")
     wire_mqtt_handlers(mqtt, camera=camera, bluetooth=bluetooth, wifi=wifi, settings_store=store, settings_applier=applier)
     await mqtt.start()
 
     status = mqtt.get_status()
     assert status.mock is True
-    assert status.subscribe_topic == "nilo/node/node-abc-123"
+    assert status.subscribe_topic == "nilo/commands/nodeabc1"
+    assert status.events_topic == "nilo/nodes/112233445566/events"
 
     result = await mqtt._handlers["ping"]({})
     assert result == {"pong": True}

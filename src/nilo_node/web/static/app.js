@@ -1124,16 +1124,33 @@ function collectMonitoringWindowsFromDom() {
 function renderMqttChannel(d) {
   const el = $("mqtt-channel");
   if (!el) return;
-  const topic = d.mqtt?.subscribe_topic || `nilo/node:${d.node_short_id || ""}`;
-  const events = d.mqtt?.events_topic || `${topic}/events`;
+  const topic = d.mqtt?.subscribe_topic || `nilo/commands/${d.node_short_id || ""}`;
+  const events = d.mqtt?.events_topic || `nilo/nodes/${d.mqtt?.mac_compact || "…"}/events`;
   el.innerHTML = [
     ["Canal comandos", topic],
     ["Canal eventos", events],
+    ["MAC notificaciones", d.mqtt?.mac_address || "—"],
+    ["MAC compacta", d.mqtt?.mac_compact || "—"],
     ["ID nodo (8)", d.node_short_id || "—"],
-    ["Plantilla", d.mqtt?.topic_template || "nilo/node:{node_short_id}"],
+    ["Plantilla eventos", d.mqtt?.events_topic_template || "nilo/nodes/{mac_compact}/events"],
   ]
     .map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`)
     .join("");
+  const evEx = $("mqtt-events-example");
+  if (evEx && d.mqtt?.mac_address) {
+    evEx.textContent = JSON.stringify(
+      {
+        code: "nas.video_registered",
+        message: "Grabación en NAS",
+        trace: null,
+        occurred_at: new Date().toISOString(),
+        meta: { test: true },
+        mac_address: d.mqtt.mac_address,
+      },
+      null,
+      2,
+    );
+  }
 }
 
 async function loadDashboard(options = {}) {
@@ -1483,6 +1500,45 @@ $("mqtt-channels-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   await saveSettings("mqtt", formToPatch(e.target), "Canales MQTT");
   await loadDashboard({ silent: true });
+});
+
+$("mqtt-show-codes")?.addEventListener("click", async () => {
+  const panel = $("mqtt-codes-panel");
+  const tbody = $("mqtt-codes-tbody");
+  if (!panel || !tbody) return;
+  try {
+    const r = await api("/api/v1/setup/mqtt/notification-codes");
+    tbody.innerHTML = (r.codes || [])
+      .map(
+        (row) =>
+          `<tr><td><code>${btEscape(row.code)}</code></td><td>${btEscape(row.description || "")}</td></tr>`,
+      )
+      .join("");
+    panel.classList.remove("hidden");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+$("mqtt-test-publish")?.addEventListener("click", async () => {
+  const out = $("mqtt-publish-result");
+  out?.classList.remove("hidden");
+  if (out) out.textContent = "Publicando…";
+  try {
+    const r = await api("/api/v1/setup/mqtt/test-publish", {
+      method: "POST",
+      body: JSON.stringify({
+        code: "nas.video_registered",
+        message: "Prueba desde portal NILO-Node",
+        meta: { portal_test: true },
+      }),
+    });
+    if (out) out.textContent = JSON.stringify(r, null, 2);
+    showToast(r.mock ? "Notificación simulada (mock)" : "Notificación enviada al broker", "ok");
+  } catch (err) {
+    if (out) out.textContent = err.message;
+    showToast(err.message, "error");
+  }
 });
 
 $("mqtt-test-connection")?.addEventListener("click", async () => {
