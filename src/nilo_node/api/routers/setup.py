@@ -5,7 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+import asyncio
+import json
+import ssl
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from nilo_node.api.deps import require_auth
@@ -116,6 +122,41 @@ class MqttTestPublishRequest(BaseModel):
     code: str = "nas.video_registered"
     message: str | None = None
     meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class MqttBrokerFields(BaseModel):
+    broker_host: str | None = None
+    broker_port: int | None = Field(default=None, ge=1, le=65535)
+    username: str | None = None
+    password: str | None = None
+    use_tls: bool | None = None
+
+
+class MqttPublishRawRequest(MqttBrokerFields):
+    topic: str = Field(min_length=1)
+    message: str = ""
+
+
+class MqttListenRequest(MqttBrokerFields):
+    topic: str = Field(min_length=1)
+    timeout_sec: int = Field(default=300, ge=5, le=3600)
+
+
+def _merge_mqtt_cfg(base: Any, override: MqttBrokerFields | MqttTestRequest | None) -> Any:
+    cfg = base.model_copy(deep=True)
+    if override is None:
+        return cfg
+    if override.broker_host is not None:
+        cfg.broker_host = override.broker_host.strip()
+    if override.broker_port is not None:
+        cfg.broker_port = override.broker_port
+    if override.username is not None:
+        cfg.username = override.username
+    if override.password is not None:
+        cfg.password = override.password
+    if override.use_tls is not None:
+        cfg.use_tls = override.use_tls
+    return cfg
 
 
 class SettingsPatchRequest(BaseModel):
@@ -293,17 +334,7 @@ def create_setup_router(
 
     @router.post("/mqtt/test-connection", dependencies=[auth])
     async def mqtt_test_connection(body: MqttTestRequest) -> dict[str, Any]:
-        mqtt_cfg = config.mqtt.model_copy(deep=True)
-        if body.broker_host is not None:
-            mqtt_cfg.broker_host = body.broker_host.strip()
-        if body.broker_port is not None:
-            mqtt_cfg.broker_port = body.broker_port
-        if body.username is not None:
-            mqtt_cfg.username = body.username
-        if body.password is not None:
-            mqtt_cfg.password = body.password
-        if body.use_tls is not None:
-            mqtt_cfg.use_tls = body.use_tls
+        mqtt_cfg = _merge_mqtt_cfg(config.mqtt, body)
 
         host = mqtt_cfg.broker_host.strip()
         if not host:
@@ -319,8 +350,6 @@ def create_setup_router(
                     "detail": "aiomqtt no instalado — modo simulación",
                 }
             return {"ok": False, "error": "aiomqtt no instalado en el contenedor"}
-
-        import ssl
 
         tls_context = ssl.create_default_context() if mqtt_cfg.use_tls else None
         try:
@@ -339,5 +368,116 @@ def create_setup_router(
                 }
         except Exception as exc:
             return {"ok": False, "broker": f"{host}:{mqtt_cfg.broker_port}", "error": str(exc)}
+
+    @router.post("/mqtt/publish", dependencies=[auth])
+    async def mqtt_publish_raw(body: MqttPublishRawRequest) -> dict[str, Any]:
+        mqtt_cfg = _merge_mqtt_cfg(config.mqtt, body)
+        host = mqtt_cfg.broker_host.strip()
+        if not host:
+            raise HTTPException(status_code=422, detail="Host del broker vacío")
+        topic = body.topic.strip()
+        if not topic:
+            raise HTTPException(status_code=422, detail="Canal (topic) vacío")
+        payload = body.message.encode("utf-8")
+
+        if not mqtt_cfg.username or not mqtt_cfg.password:
+            if mqtt_cfg.mock_when_unavailable:
+                return {
+                    "ok": True,
+                    "mock": True,
+                    "topic": topic,
+                    "message": body.message,
+                    "broker": f"{host}:{mqtt_cfg.broker_port}",
+                }
+            raise HTTPException(status_code=409, detail="Usuario y contraseña MQTT requeridos")
+
+        try:
+            import aiomqtt
+        except ImportError:
+            if mqtt_cfg.mock_when_unavailable:
+                return {"ok": True, "mock": True, "topic": topic, "message": body.message}
+            raise HTTPException(status_code=503, detail="aiomqtt no instalado") from None
+
+        tls_context = ssl.create_default_context() if mqtt_cfg.use_tls else None
+        try:
+            async with aiomqtt.Client(
+                hostname=host,
+                port=mqtt_cfg.broker_port,
+                username=mqtt_cfg.username or None,
+                password=mqtt_cfg.password or None,
+                tls_context=tls_context,
+                timeout=12,
+            ) as client:
+                await client.publish(topic, payload)
+            return {
+                "ok": True,
+                "mock": False,
+                "topic": topic,
+                "broker": f"{host}:{mqtt_cfg.broker_port}",
+            }
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @router.post("/mqtt/listen", dependencies=[auth])
+    async def mqtt_listen(request: Request, body: MqttListenRequest) -> StreamingResponse:
+        mqtt_cfg = _merge_mqtt_cfg(config.mqtt, body)
+        host = mqtt_cfg.broker_host.strip()
+        topic = body.topic.strip()
+        if not host:
+            raise HTTPException(status_code=422, detail="Host del broker vacío")
+        if not topic:
+            raise HTTPException(status_code=422, detail="Canal (topic) vacío")
+        if not mqtt_cfg.username or not mqtt_cfg.password:
+            raise HTTPException(status_code=409, detail="Usuario y contraseña MQTT requeridos")
+
+        try:
+            import aiomqtt
+        except ImportError:
+            raise HTTPException(status_code=503, detail="aiomqtt no instalado — escucha no disponible") from None
+
+        tls_context = ssl.create_default_context() if mqtt_cfg.use_tls else None
+        deadline = time.monotonic() + body.timeout_sec
+
+        async def event_stream():
+            yield json.dumps({"type": "connecting", "topic": topic, "broker": host}) + "\n"
+            try:
+                async with aiomqtt.Client(
+                    hostname=host,
+                    port=mqtt_cfg.broker_port,
+                    username=mqtt_cfg.username or None,
+                    password=mqtt_cfg.password or None,
+                    tls_context=tls_context,
+                    timeout=12,
+                ) as client:
+                    await client.subscribe(topic)
+                    yield json.dumps({"type": "subscribed", "topic": topic}) + "\n"
+                    async for message in client.messages:
+                        if await request.is_disconnected():
+                            yield json.dumps({"type": "stopped", "reason": "client_closed"}) + "\n"
+                            break
+                        if time.monotonic() > deadline:
+                            yield json.dumps({"type": "timeout", "seconds": body.timeout_sec}) + "\n"
+                            break
+                        raw = message.payload.decode("utf-8", errors="replace")
+                        yield (
+                            json.dumps(
+                                {
+                                    "type": "message",
+                                    "topic": str(message.topic),
+                                    "payload": raw,
+                                    "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                },
+                                ensure_ascii=False,
+                            )
+                            + "\n"
+                        )
+                        await asyncio.sleep(0)
+            except asyncio.CancelledError:
+                yield json.dumps({"type": "stopped", "reason": "cancelled"}) + "\n"
+                raise
+            except Exception as exc:
+                yield json.dumps({"type": "error", "error": str(exc)}, ensure_ascii=False) + "\n"
+
+        return StreamingResponse(event_stream(), media_type="application/x-ndjson")
 
     return router

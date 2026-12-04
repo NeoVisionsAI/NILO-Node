@@ -13,7 +13,7 @@ const PAGE_META = {
   },
   camera: { title: "Camera AI", subtitle: "OAK · conexión, capturas y modelo", icon: "▣" },
   audio: { title: "Audio", subtitle: "Micrófonos Bluetooth · USB", icon: "♫" },
-  mqtt: { title: "MQTT", subtitle: "Broker y canales del nodo", icon: "⇄" },
+  mqtt: { title: "MQTT", subtitle: "Broker, pruebas y notificaciones", icon: "⇄" },
   access: { title: "Puertos y acceso", subtitle: "SSH del equipo y firewall", icon: "⌁" },
   test: { title: "Test", subtitle: "Prueba de recogida temporal", icon: "⏱" },
 };
@@ -455,6 +455,7 @@ async function loadSettingsForms() {
   fillForm($("bt-reconnect-form"), merged.bluetooth);
   fillForm($("mqtt-form"), merged.mqtt);
   fillForm($("mqtt-channels-form"), merged.mqtt);
+  setMqttToggle(Boolean(merged.mqtt?.enabled));
   if ($("cam-record-rgb")) $("cam-record-rgb").checked = Boolean(merged.camera.record_rgb);
   if ($("cam-record-tof")) $("cam-record-tof").checked = Boolean(merged.camera.record_tof);
   if ($("cam-model-backend")) {
@@ -1121,27 +1122,89 @@ function collectMonitoringWindowsFromDom() {
   }));
 }
 
-function renderMqttChannel(d) {
-  const el = $("mqtt-channel");
+let mqttListenAbort = null;
+let mqttListening = false;
+let mqttCodesLoaded = false;
+
+function setMqttToggle(enabled) {
+  const on = Boolean(enabled);
+  const btn = $("mqtt-enabled-toggle");
+  const hint = $("mqtt-status-hint");
+  const label = $("mqtt-toggle-label");
+  const hidden = $("mqtt-form")?.elements?.enabled;
+  if (hidden) hidden.checked = on;
+  if (btn) btn.setAttribute("aria-checked", on ? "true" : "false");
+  if (label) label.textContent = on ? "ON" : "OFF";
+  if (hint) {
+    hint.textContent = on
+      ? "Activo — publica eventos y escucha comandos al reiniciar el servicio si cambias credenciales"
+      : "Desactivado — no publica ni escucha comandos";
+  }
+}
+
+function setMqttConnectionPill(mqtt) {
+  const pill = $("mqtt-connection-pill");
+  if (!pill) return;
+  if (!mqtt?.enabled) {
+    pill.dataset.state = "off";
+    pill.textContent = "MQTT deshabilitado";
+    return;
+  }
+  if (mqtt.mock) {
+    pill.dataset.state = "mock";
+    pill.textContent = "Modo simulación (mock)";
+    return;
+  }
+  if (mqtt.connected) {
+    pill.dataset.state = "on";
+    pill.textContent = "Conectado al broker";
+    return;
+  }
+  pill.dataset.state = "warn";
+  pill.textContent = mqtt.last_error ? `Sin conexión — ${mqtt.last_error}` : "Sin conexión al broker";
+}
+
+function renderMqttChannelCards(d) {
+  const el = $("mqtt-channel-cards");
   if (!el) return;
-  const topic = d.mqtt?.subscribe_topic || `nilo/commands/${d.node_short_id || ""}`;
+  const cmd = d.mqtt?.subscribe_topic || `nilo/commands/${d.node_short_id || ""}`;
   const events = d.mqtt?.events_topic || `nilo/nodes/${d.mqtt?.mac_compact || "…"}/events`;
-  el.innerHTML = [
-    ["Canal comandos", topic],
-    ["Canal eventos", events],
-    ["MAC notificaciones", d.mqtt?.mac_address || "—"],
-    ["MAC compacta", d.mqtt?.mac_compact || "—"],
-    ["ID nodo (8)", d.node_short_id || "—"],
-    ["Plantilla eventos", d.mqtt?.events_topic_template || "nilo/nodes/{mac_compact}/events"],
-  ]
-    .map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`)
-    .join("");
-  const evEx = $("mqtt-events-example");
-  if (evEx && d.mqtt?.mac_address) {
-    evEx.textContent = JSON.stringify(
+  const mac = d.mqtt?.mac_address || "—";
+  const nodeId = d.node_short_id || "—";
+  el.innerHTML = `
+    <article class="mqtt-channel-card mqtt-channel-card--events">
+      <span class="mqtt-channel-badge">Eventos → backend</span>
+      <code class="mqtt-channel-topic">${btEscape(events)}</code>
+      <p class="hint sm">Notificaciones con <code>code</code> (MAC: ${btEscape(mac)}).</p>
+      <button type="button" class="btn ghost sm mqtt-use-topic" data-topic="${btEscape(events)}">Usar en broker</button>
+    </article>
+    <article class="mqtt-channel-card mqtt-channel-card--cmd">
+      <span class="mqtt-channel-badge">Comandos ← backend</span>
+      <code class="mqtt-channel-topic">${btEscape(cmd)}</code>
+      <p class="hint sm">Órdenes remotas · nodo ${btEscape(nodeId)}.</p>
+      <button type="button" class="btn ghost sm mqtt-use-topic" data-topic="${btEscape(cmd)}">Usar en broker</button>
+    </article>`;
+
+  el.querySelectorAll(".mqtt-use-topic").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const topicEl = $("mqtt-broker-topic");
+      if (!topicEl) return;
+      topicEl.value = btn.getAttribute("data-topic") || "";
+      topicEl.dataset.userEdited = "1";
+      showToast("Canal copiado al panel Broker", "ok");
+    });
+  });
+
+  const topicInput = $("mqtt-broker-topic");
+  const msgInput = $("mqtt-broker-message");
+  if (topicInput && !topicInput.dataset.userEdited) {
+    topicInput.value = events;
+  }
+  if (msgInput && !msgInput.dataset.userEdited && d.mqtt?.mac_address) {
+    msgInput.value = JSON.stringify(
       {
-        code: "nas.video_registered",
-        message: "Grabación en NAS",
+        code: "storage.nas_limit",
+        message: "Prueba manual",
         trace: null,
         occurred_at: new Date().toISOString(),
         meta: { test: true },
@@ -1151,6 +1214,56 @@ function renderMqttChannel(d) {
       2,
     );
   }
+}
+
+async function ensureMqttCodesSelect() {
+  const sel = $("mqtt-test-code");
+  if (!sel || mqttCodesLoaded) return;
+  try {
+    const r = await api("/api/v1/setup/mqtt/notification-codes", { silent: true });
+    const codes = r.codes || [];
+    sel.innerHTML = codes
+      .map((row) => `<option value="${btEscape(row.code)}">${btEscape(row.code)}</option>`)
+      .join("");
+    mqttCodesLoaded = true;
+  } catch {
+    sel.innerHTML = '<option value="nas.video_registered">nas.video_registered</option>';
+  }
+}
+
+function mqttBrokerFieldsFromForm() {
+  const form = $("mqtt-form");
+  if (!form) return {};
+  const patch = formToPatch(form);
+  patch.use_tls = form.elements.use_tls?.checked ?? false;
+  return patch;
+}
+
+function stopMqttListen() {
+  mqttListening = false;
+  if (mqttListenAbort) {
+    mqttListenAbort.abort();
+    mqttListenAbort = null;
+  }
+  const btn = $("mqtt-broker-listen");
+  if (btn) {
+    btn.textContent = "Recibir";
+    btn.classList.remove("primary", "test-btn-stop");
+    btn.classList.add("secondary");
+  }
+}
+
+function appendMqttListenLog(line) {
+  const log = $("mqtt-listen-log");
+  if (!log) return;
+  log.classList.remove("hidden");
+  const stamp = new Date().toLocaleTimeString();
+  const text =
+    line.type === "message"
+      ? `[${stamp}] ${line.topic}\n${line.payload}\n`
+      : `[${stamp}] ${line.type}${line.error ? ": " + line.error : ""}\n`;
+  log.textContent += text;
+  log.scrollTop = log.scrollHeight;
 }
 
 async function loadDashboard(options = {}) {
@@ -1193,21 +1306,9 @@ async function loadDashboard(options = {}) {
   if (d.wifi.error) wifiRows.push(["Error", d.wifi.error]);
   $("wifi-status").innerHTML = wifiRows.map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join("");
 
-  $("mqtt-info").textContent = JSON.stringify(d.mqtt, null, 2);
-  renderMqttChannel(d);
-  if (d.mqtt?.subscribe_topic) {
-    $("mqtt-example").textContent = JSON.stringify(
-      {
-        topic: d.mqtt.subscribe_topic,
-        token: "••••",
-        action: "settings.get",
-        request_id: "1",
-        payload: {},
-      },
-      null,
-      2,
-    );
-  }
+  setMqttConnectionPill(d.mqtt);
+  renderMqttChannelCards(d);
+  ensureMqttCodesSelect().catch(() => {});
 
   await loadSettingsForms();
 }
@@ -1492,52 +1593,171 @@ $("mqtt-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const patch = formToPatch(e.target);
   patch.use_tls = e.target.elements.use_tls?.checked ?? false;
+  patch.enabled = e.target.elements.enabled?.checked ?? false;
   await saveSettings("mqtt", patch, "MQTT");
-  showToast("MQTT guardado — reinicia el servicio para aplicar credenciales", "ok");
+  showToast("Broker guardado — reinicia el servicio si cambiaste credenciales", "ok");
+});
+
+$("mqtt-enabled-toggle")?.addEventListener("click", async () => {
+  const form = $("mqtt-form");
+  const hidden = form?.elements?.enabled;
+  const next = !(hidden?.checked);
+  setMqttToggle(next);
+  try {
+    await saveSettings("mqtt", { enabled: next }, next ? "MQTT activado" : "MQTT desactivado");
+    await loadDashboard({ silent: true });
+  } catch (err) {
+    setMqttToggle(!next);
+    showToast(err.message, "error");
+  }
 });
 
 $("mqtt-channels-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
-  await saveSettings("mqtt", formToPatch(e.target), "Canales MQTT");
+  await saveSettings("mqtt", formToPatch(e.target), "Plantillas de canal");
   await loadDashboard({ silent: true });
 });
 
-$("mqtt-show-codes")?.addEventListener("click", async () => {
-  const panel = $("mqtt-codes-panel");
+async function openMqttCodesModal() {
+  const modal = $("mqtt-codes-modal");
   const tbody = $("mqtt-codes-tbody");
-  if (!panel || !tbody) return;
+  if (!modal || !tbody) return;
   try {
-    const r = await api("/api/v1/setup/mqtt/notification-codes");
+    const r = await api("/api/v1/setup/mqtt/notification-codes", { silent: true });
     tbody.innerHTML = (r.codes || [])
       .map(
         (row) =>
           `<tr><td><code>${btEscape(row.code)}</code></td><td>${btEscape(row.description || "")}</td></tr>`,
       )
       .join("");
-    panel.classList.remove("hidden");
+    modal.classList.remove("hidden");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function closeMqttCodesModal() {
+  $("mqtt-codes-modal")?.classList.add("hidden");
+}
+
+$("mqtt-show-codes")?.addEventListener("click", () => openMqttCodesModal());
+$("mqtt-codes-close")?.addEventListener("click", () => closeMqttCodesModal());
+$("mqtt-codes-modal")?.addEventListener("click", (e) => {
+  if (e.target?.id === "mqtt-codes-modal") closeMqttCodesModal();
+});
+
+$("mqtt-prueba-send")?.addEventListener("click", async () => {
+  const resultEl = $("mqtt-prueba-result");
+  const code = $("mqtt-test-code")?.value || "nas.video_registered";
+  const message = $("mqtt-test-message")?.value?.trim() || "Prueba desde portal NILO-Node";
+  if (resultEl) {
+    resultEl.classList.remove("hidden");
+    resultEl.textContent = "Enviando…";
+  }
+  try {
+    const r = await api("/api/v1/setup/mqtt/test-publish", {
+      method: "POST",
+      body: JSON.stringify({ code, message, meta: { portal_test: true } }),
+    });
+    if (resultEl) {
+      resultEl.textContent = r.mock
+        ? `Simulado → ${r.topic}`
+        : `Enviado → ${r.topic}`;
+    }
+    showToast(r.mock ? "Notificación simulada (mock)" : "Notificación enviada", "ok");
+  } catch (err) {
+    if (resultEl) resultEl.textContent = err.message;
+    showToast(err.message, "error");
+  }
+});
+
+$("mqtt-broker-topic")?.addEventListener("input", (e) => {
+  e.target.dataset.userEdited = "1";
+});
+$("mqtt-broker-message")?.addEventListener("input", (e) => {
+  e.target.dataset.userEdited = "1";
+});
+
+$("mqtt-broker-send")?.addEventListener("click", async () => {
+  const topic = $("mqtt-broker-topic")?.value?.trim();
+  const message = $("mqtt-broker-message")?.value ?? "";
+  if (!topic) {
+    showToast("Indica un canal (topic)", "error");
+    return;
+  }
+  try {
+    const r = await api("/api/v1/setup/mqtt/publish", {
+      method: "POST",
+      body: JSON.stringify({ ...mqttBrokerFieldsFromForm(), topic, message }),
+    });
+    showToast(r.mock ? "Mensaje simulado (mock)" : `Publicado en ${topic}`, "ok");
   } catch (err) {
     showToast(err.message, "error");
   }
 });
 
-$("mqtt-test-publish")?.addEventListener("click", async () => {
-  const out = $("mqtt-publish-result");
-  out?.classList.remove("hidden");
-  if (out) out.textContent = "Publicando…";
+$("mqtt-broker-listen")?.addEventListener("click", async () => {
+  if (mqttListening) {
+    stopMqttListen();
+    showToast("Escucha detenida", "ok");
+    return;
+  }
+  const topic = $("mqtt-broker-topic")?.value?.trim();
+  if (!topic) {
+    showToast("Indica un canal para escuchar", "error");
+    return;
+  }
+  const log = $("mqtt-listen-log");
+  if (log) {
+    log.classList.remove("hidden");
+    log.textContent = "";
+  }
+  const btn = $("mqtt-broker-listen");
+  mqttListening = true;
+  if (btn) {
+    btn.textContent = "Parar escucha";
+    btn.classList.remove("secondary");
+    btn.classList.add("primary", "test-btn-stop");
+  }
+  mqttListenAbort = new AbortController();
   try {
-    const r = await api("/api/v1/setup/mqtt/test-publish", {
+    const res = await fetch("/api/v1/setup/mqtt/listen", {
       method: "POST",
-      body: JSON.stringify({
-        code: "nas.video_registered",
-        message: "Prueba desde portal NILO-Node",
-        meta: { portal_test: true },
-      }),
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ ...mqttBrokerFieldsFromForm(), topic, timeout_sec: 600 }),
+      signal: mqttListenAbort.signal,
     });
-    if (out) out.textContent = JSON.stringify(r, null, 2);
-    showToast(r.mock ? "Notificación simulada (mock)" : "Notificación enviada al broker", "ok");
+    if (res.status === 401) {
+      logout();
+      throw new Error("Sesión expirada");
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(typeof err.detail === "string" ? err.detail : res.statusText);
+    }
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error("Escucha no soportada en este navegador");
+    const dec = new TextDecoder();
+    let buf = "";
+    while (mqttListening) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          appendMqttListenLog(JSON.parse(line));
+        } catch {
+          appendMqttListenLog({ type: "raw", payload: line });
+        }
+      }
+    }
   } catch (err) {
-    if (out) out.textContent = err.message;
-    showToast(err.message, "error");
+    if (err.name !== "AbortError") showToast(err.message || "Error en escucha", "error");
+  } finally {
+    stopMqttListen();
   }
 });
 

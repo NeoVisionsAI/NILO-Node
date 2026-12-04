@@ -1001,60 +1001,112 @@
       <section id="tab-mqtt" class="page hidden">
         <div class="subtabs" id="mqtt-subtabs">
           <button type="button" class="subtab active" data-subtab="mqtt-panel-broker">Broker</button>
-          <button type="button" class="subtab" data-subtab="mqtt-panel-channels">Canales</button>
+          <button type="button" class="subtab" data-subtab="mqtt-panel-pruebas">Pruebas</button>
         </div>
 
-        <div id="mqtt-panel-broker" class="subtab-panel card">
-          <h3>Configuración del broker</h3>
-          <pre id="mqtt-info" class="code mqtt-status-snippet"></pre>
-          <form id="mqtt-form" class="form">
-            <label class="check"><input name="enabled" type="checkbox" /> Habilitado</label>
-            <label>Host <input name="broker_host" type="text" placeholder="IP del host nginx (broker)" /></label>
-            <label>Puerto <input name="broker_port" type="number" placeholder="1883" /></label>
-            <label class="check"><input name="use_tls" type="checkbox" /> TLS</label>
-            <label>Usuario <input name="username" type="text" autocomplete="off" /></label>
-            <label>Contraseña <input name="password" type="password" autocomplete="new-password" /></label>
-            <div class="row">
-              <button type="submit" class="btn primary">Guardar</button>
+        <div id="mqtt-panel-broker" class="subtab-panel card card-spacious">
+          <div class="mqtt-toggle-card mon-toggle-card">
+            <div class="mon-toggle-row">
+              <div class="mon-toggle-copy">
+                <h3>Cliente MQTT del nodo</h3>
+                <p id="mqtt-status-hint" class="hint">Desactivado — no publica ni escucha comandos</p>
+              </div>
+              <button type="button" id="mqtt-enabled-toggle" class="toggle-switch" role="switch" aria-checked="false" aria-label="Activar o desactivar MQTT">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                <span id="mqtt-toggle-label" class="toggle-text">OFF</span>
+              </button>
+            </div>
+            <p id="mqtt-connection-pill" class="mqtt-conn-pill" data-state="off">Sin conexión</p>
+          </div>
+
+          <form id="mqtt-form" class="form mqtt-broker-form">
+            <input name="enabled" type="checkbox" class="visually-hidden" tabindex="-1" aria-hidden="true" />
+            <div class="mqtt-fields-grid">
+              <label>Host <input name="broker_host" type="text" placeholder="IP del host nginx" autocomplete="off" /></label>
+              <label>Puerto <input name="broker_port" type="number" placeholder="1883" /></label>
+              <label>Usuario <input name="username" type="text" autocomplete="off" /></label>
+              <label>Contraseña <input name="password" type="password" autocomplete="new-password" /></label>
+            </div>
+            <label class="check mqtt-tls-check"><input name="use_tls" type="checkbox" /> Usar TLS (MQTTS)</label>
+            <div class="row wrap-row">
+              <button type="submit" class="btn primary">Guardar broker</button>
               <button type="button" id="mqtt-test-connection" class="btn secondary">Probar conexión</button>
             </div>
             <div id="mqtt-test-result" class="health-result hidden"></div>
           </form>
+
+          <div class="mqtt-lab card-inset">
+            <h4>Probar canal y mensaje</h4>
+            <p class="hint sm">Usa las credenciales guardadas arriba (o rellena el formulario antes de enviar).</p>
+            <label>Canal (topic)
+              <input id="mqtt-broker-topic" type="text" placeholder="nilo/nodes/…/events" autocomplete="off" />
+            </label>
+            <label>Mensaje
+              <textarea id="mqtt-broker-message" rows="4" placeholder='{"code":"storage.nas_limit","message":"test"}'></textarea>
+            </label>
+            <div class="row wrap-row">
+              <button type="button" id="mqtt-broker-send" class="btn primary">Enviar</button>
+              <button type="button" id="mqtt-broker-listen" class="btn secondary">Recibir</button>
+            </div>
+            <pre id="mqtt-listen-log" class="code mqtt-listen-log hidden" aria-live="polite"></pre>
+          </div>
         </div>
 
-        <div id="mqtt-panel-channels" class="subtab-panel card hidden">
-          <h3>Canales MQTT</h3>
-          <div id="mqtt-channel" class="kv"></div>
-          <form id="mqtt-channels-form" class="form">
-            <label>MAC en notificaciones (opcional)
-              <input name="mac_address" type="text" placeholder="aa:bb:cc:dd:ee:ff — vacío = adaptador BT" autocomplete="off" />
+        <div id="mqtt-panel-pruebas" class="subtab-panel card card-spacious hidden">
+          <header class="mqtt-pruebas-head">
+            <div>
+              <h3>Pruebas</h3>
+              <p class="hint">Canales del nodo y envío rápido de notificaciones al backend.</p>
+            </div>
+            <button type="button" id="mqtt-show-codes" class="btn secondary sm">Códigos</button>
+          </header>
+
+          <div id="mqtt-channel-cards" class="mqtt-channel-cards"></div>
+
+          <div class="mqtt-quick-test card-inset">
+            <h4>Notificación de prueba</h4>
+            <p class="hint sm">Se publica en el canal <strong>eventos</strong> con el formato que espera NILO.</p>
+            <label>Código
+              <select id="mqtt-test-code" class="select-styled"></select>
             </label>
-            <label>Canal comandos
-              <input name="topic_template" type="text" placeholder="nilo/commands:{node_short_id}" />
+            <label>Mensaje (opcional)
+              <input id="mqtt-test-message" type="text" placeholder="Prueba desde portal NILO-Node" />
             </label>
-            <label>Canal eventos (notificaciones backend)
-              <input name="events_topic_template" type="text" placeholder="nilo/nodes/{mac_compact}/events" />
-            </label>
-            <button type="submit" class="btn primary">Guardar canales</button>
-          </form>
-          <div class="row wrap-row mqtt-notif-actions">
-            <button type="button" id="mqtt-show-codes" class="btn secondary">Códigos de notificación</button>
-            <button type="button" id="mqtt-test-publish" class="btn primary">Enviar prueba</button>
+            <button type="button" id="mqtt-prueba-send" class="btn primary">Enviar notificación</button>
+            <p id="mqtt-prueba-result" class="hint sm hidden"></p>
           </div>
-          <div id="mqtt-codes-panel" class="hidden card-inset">
-            <h4>Catálogo v1 (backend)</h4>
-            <table class="mqtt-codes-table" id="mqtt-codes-table">
-              <thead><tr><th>Código</th><th>Descripción</th></tr></thead>
-              <tbody id="mqtt-codes-tbody"></tbody>
-            </table>
-          </div>
-          <pre id="mqtt-publish-result" class="code export-probe-detail hidden"></pre>
-          <h4 class="cam-subtitle">Ejemplo comando remoto</h4>
-          <pre id="mqtt-example" class="code"></pre>
-          <h4 class="cam-subtitle">Ejemplo notificación (eventos)</h4>
-          <pre id="mqtt-events-example" class="code"></pre>
+
+          <details class="mqtt-advanced">
+            <summary>Ajustes de canales</summary>
+            <form id="mqtt-channels-form" class="form">
+              <label>MAC en notificaciones (opcional)
+                <input name="mac_address" type="text" placeholder="aa:bb:cc:dd:ee:ff — vacío = adaptador BT" autocomplete="off" />
+              </label>
+              <label>Plantilla comandos
+                <input name="topic_template" type="text" placeholder="nilo/commands/{node_short_id}" />
+              </label>
+              <label>Plantilla eventos
+                <input name="events_topic_template" type="text" placeholder="nilo/nodes/{mac_compact}/events" />
+              </label>
+              <button type="submit" class="btn secondary">Guardar plantillas</button>
+            </form>
+          </details>
         </div>
       </section>
+
+      <div id="mqtt-codes-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mqtt-codes-modal-title">
+        <div class="modal-card mqtt-codes-modal">
+          <header class="modal-head">
+            <h3 id="mqtt-codes-modal-title">Códigos de notificación v1</h3>
+            <button type="button" id="mqtt-codes-close" class="btn ghost sm" aria-label="Cerrar">✕</button>
+          </header>
+          <p class="hint sm">Los publica el nodo en el canal eventos; el backend los guarda en Mongo.</p>
+          <table class="mqtt-codes-table">
+            <thead><tr><th>Código</th><th>Descripción</th></tr></thead>
+            <tbody id="mqtt-codes-tbody"></tbody>
+          </table>
+        </div>
+      </div>
 
       <section id="tab-access" class="page hidden">
         <div class="portal-stack">
@@ -1181,6 +1233,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=37"></script>
+  <script src="app.js?v=38"></script>
 </body>
 </html>

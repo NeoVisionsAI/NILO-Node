@@ -199,6 +199,20 @@ def test_setup_login_node_short_and_wifi_password(tmp_path: Path) -> None:
     assert res.status_code == 200
 
 
+def test_mqtt_publish_raw_mock(tmp_path: Path) -> None:
+    client = _build_client(tmp_path)
+    token = {"Authorization": "Bearer secret-token"}
+    res = client.post(
+        "/api/v1/setup/mqtt/publish",
+        headers=token,
+        json={"topic": "nilo/test/raw", "message": '{"hello": true}'},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is True
+    assert body["topic"] == "nilo/test/raw"
+
+
 def test_mqtt_test_publish_api(tmp_path: Path) -> None:
     client = _build_client(tmp_path)
     token = {"Authorization": "Bearer secret-token"}

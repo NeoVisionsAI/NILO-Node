@@ -310,8 +310,52 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
 }
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
 .inline-form label { flex: 1; min-width: 180px; }
-.mqtt-status-snippet { max-height: 120px; margin-bottom: 1rem; }
-.mqtt-notif-actions { margin: 1rem 0 0.5rem; gap: 0.5rem; }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.mqtt-toggle-card { margin-bottom: 1.25rem; }
+.mqtt-conn-pill {
+  margin: 0.75rem 0 0; font-size: 0.88rem; font-weight: 600; padding: 0.35rem 0.65rem;
+  border-radius: 999px; display: inline-block; background: var(--bg-elevated); border: 1px solid var(--border);
+}
+.mqtt-conn-pill[data-state="on"] { color: var(--success); border-color: var(--success); }
+.mqtt-conn-pill[data-state="mock"] { color: var(--warn, #b45309); }
+.mqtt-conn-pill[data-state="warn"] { color: var(--toast-err-text); }
+.mqtt-fields-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem 1rem;
+}
+.mqtt-broker-form { margin-top: 1rem; }
+.mqtt-tls-check { margin-top: 0.5rem; }
+.mqtt-lab { margin-top: 1.5rem; }
+.mqtt-lab h4 { margin-top: 0; }
+.mqtt-listen-log { max-height: 200px; margin-top: 0.75rem; overflow: auto; font-size: 0.8rem; }
+.mqtt-pruebas-head {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem;
+  margin-bottom: 1rem;
+}
+.mqtt-pruebas-head h3 { margin: 0 0 0.35rem; }
+.mqtt-channel-cards {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1.25rem;
+}
+.mqtt-channel-card {
+  padding: 1rem 1.1rem; border-radius: 14px; border: 2px solid var(--border);
+  background: linear-gradient(145deg, var(--bg-elevated), var(--bg));
+}
+.mqtt-channel-card--events { border-color: rgba(59, 130, 246, 0.45); }
+.mqtt-channel-card--cmd { border-color: rgba(168, 85, 247, 0.4); }
+.mqtt-channel-badge {
+  display: inline-block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.06em; margin-bottom: 0.5rem; opacity: 0.85;
+}
+.mqtt-channel-topic {
+  display: block; word-break: break-all; font-size: 0.82rem; margin: 0 0 0.5rem; padding: 0.5rem;
+  background: var(--bg); border-radius: 8px; border: 1px solid var(--border);
+}
+.mqtt-quick-test label { display: block; margin-top: 0.65rem; }
+.mqtt-advanced { margin-top: 1.25rem; }
+.mqtt-advanced summary { cursor: pointer; font-weight: 600; margin-bottom: 0.75rem; }
+.mqtt-codes-modal { max-width: 36rem; width: min(96vw, 36rem); max-height: 85vh; overflow: auto; }
 .mqtt-codes-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
 .mqtt-codes-table th, .mqtt-codes-table td {
   text-align: left; padding: 0.45rem 0.55rem; border-bottom: 1px solid var(--border);
